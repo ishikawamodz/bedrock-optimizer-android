@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    name: Host C++20 Build & CTest
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Configure and build host core, tests, and config_generator
+        run: |
+          cmake -S . -B build-host -G Ninja \
+            -DBO_BUILD_HOST_TESTS=ON \
+            -DBO_BUILD_ANDROID_MOD=OFF
+          cmake --build build-host
+
+      - name: Run CTest unit suite
+        run: ctest --test-dir build-host --output-on-failure
+
+      - name: Run config_generator and validate emitted JSON
+        run: |
+          ./build-host/config_generator build-host/cfg-check
+          python3 -m json.tool build-host/cfg-check/config.json > /dev/null
+          python3 -m json.tool build-host/cfg-check/config.schema.json > /dev/null
+
+  android-arm64-package:
+    name: Android ARM64 Build & .levipack Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 28.2.13676358, CMake, and Ninja
+        run: |
+          yes | sdkmanager "platforms;android-28" "ndk;28.2.13676358"
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build unzip
+
+      - name: Validate packaging script syntax
+        run: bash -n scripts/package.sh
+
+      - name: Build and package Android arm64-v8a .levipack
+        run: ./scripts/package.sh
+
+      - name: Inspect .levipack archive, ELF header, and SHA256SUMS
+        run: |
+          unzip -l dist/*.levipack
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          "${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build-arm64-v8a/libbedrock_optimizer.so
+          "${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d build-arm64-v8a/libbedrock_optimizer.so
+
+      - name: Upload .levipack and checksum artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bedrock-optimizer-arm64-v8a
+          path: |
+            dist/*.levipack
+            dist/SHA256SUMS.txt

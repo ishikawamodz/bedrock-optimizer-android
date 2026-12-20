@@ -1,0 +1,24 @@
+# Build directories and packaged artifacts
+build/
+build-*/
+dist/
+cmake-build-*/
+out/
+
+# Generated config outputs
+generated-config/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Compiled binaries and archives
+*.so
+*.a
+*.o
+*.levipack
