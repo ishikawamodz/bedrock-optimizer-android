@@ -54,17 +54,28 @@ void FrameTelemetry::setRuntimeContext(std::string_view effectiveProfile,
                                        bool headlessActive,
                                        bool glesHooksYielded,
                                        bool vulkanHooksActive,
-                                       bool glesHooksActive) {
+                                       bool eglSwapHookActive,
+                                       bool glesDrawHooksActive,
+                                       int headlessDelayRemainingSeconds) {
     mHeadlessActive.store(headlessActive, std::memory_order_release);
+    mHeadlessDelayRemainingSeconds.store(std::max(0, headlessDelayRemainingSeconds),
+                                         std::memory_order_release);
     std::lock_guard<std::mutex> lock(mMutex);
     copyTruncated(mEffectiveProfile, effectiveProfile.empty() ? "client" : effectiveProfile);
     mGlesHooksYielded = glesHooksYielded;
     mVulkanHooksActive = vulkanHooksActive;
-    mGlesHooksActive = glesHooksActive;
+    mEglSwapHookActive = eglSwapHookActive;
+    mGlesDrawHooksActive = glesDrawHooksActive;
 }
 
 void FrameTelemetry::setHeadlessActive(bool active) noexcept {
     mHeadlessActive.store(active, std::memory_order_release);
+}
+
+void FrameTelemetry::setHeadlessState(bool active, int delayRemainingSeconds) noexcept {
+    mHeadlessActive.store(active, std::memory_order_release);
+    mHeadlessDelayRemainingSeconds.store(std::max(0, delayRemainingSeconds),
+                                         std::memory_order_release);
 }
 
 void FrameTelemetry::recordPresent(int64_t monotonicNowNs,
@@ -132,6 +143,8 @@ TelemetrySnapshot FrameTelemetry::snapshot() const {
     out.preview_frames_rendered = mPreviewFramesRendered.load(std::memory_order_relaxed);
     out.total_paced_wait_ns = mTotalPacedWaitNs.load(std::memory_order_relaxed);
     out.headless_active = mHeadlessActive.load(std::memory_order_acquire);
+    out.headless_delay_remaining_seconds =
+        mHeadlessDelayRemainingSeconds.load(std::memory_order_acquire);
 
     std::array<int64_t, kTelemetryRingCapacity> samples{};
     std::size_t sampleCount = 0;
@@ -147,7 +160,9 @@ TelemetrySnapshot FrameTelemetry::snapshot() const {
         out.effective_profile = mEffectiveProfile.data();
         out.gles_hooks_yielded = mGlesHooksYielded;
         out.vulkan_hooks_active = mVulkanHooksActive;
-        out.gles_hooks_active = mGlesHooksActive;
+        out.egl_swap_hook_active = mEglSwapHookActive;
+        out.gles_draw_hooks_active = mGlesDrawHooksActive;
+        out.gles_hooks_active = mEglSwapHookActive || mGlesDrawHooksActive;
     }
 
     out.sample_count = sampleCount;
@@ -194,6 +209,7 @@ std::string formatTelemetrySummary(const TelemetrySnapshot& snapshot) {
         << "backend=" << toString(snapshot.active_backend)
         << " profile=" << snapshot.effective_profile
         << " headless=" << (snapshot.headless_active ? "on" : "off")
+        << " headless_delay_s=" << snapshot.headless_delay_remaining_seconds
         << " fps=" << snapshot.avg_fps
         << " 1%low=" << snapshot.one_percent_low_fps
         << std::setprecision(2)
@@ -206,6 +222,8 @@ std::string formatTelemetrySummary(const TelemetrySnapshot& snapshot) {
         << " thread=" << (snapshot.render_thread_name.empty() ? "unknown" : snapshot.render_thread_name)
         << " hooks[vk=" << (snapshot.vulkan_hooks_active ? "on" : "off")
         << ",gles=" << (snapshot.gles_hooks_active ? "on" : "off")
+        << ",egl_swap=" << (snapshot.egl_swap_hook_active ? "on" : "off")
+        << ",gles_draw=" << (snapshot.gles_draw_hooks_active ? "on" : "off")
         << ",gles_yield=" << (snapshot.gles_hooks_yielded ? "true" : "false") << "]";
     return oss.str();
 }
@@ -218,12 +236,15 @@ std::string formatTelemetryJson(const TelemetrySnapshot& snapshot,
         {"mod_version", std::string(modVersion)},
         {"effective_profile", snapshot.effective_profile},
         {"headless_active", snapshot.headless_active},
+        {"headless_delay_remaining_seconds", snapshot.headless_delay_remaining_seconds},
         {"active_backend", std::string(toString(snapshot.active_backend))},
         {"render_thread_name", snapshot.render_thread_name},
         {"hooks",
          OrderedJson{
              {"vulkan_hooks_active", snapshot.vulkan_hooks_active},
              {"gles_hooks_active", snapshot.gles_hooks_active},
+             {"egl_swap_hook_active", snapshot.egl_swap_hook_active},
+             {"gles_draw_hooks_active", snapshot.gles_draw_hooks_active},
              {"gles_hooks_yielded", snapshot.gles_hooks_yielded},
          }},
         {"frames",

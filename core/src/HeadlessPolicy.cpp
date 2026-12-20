@@ -16,13 +16,40 @@ bool isRenderThreadEligible(int tid, int pid, std::string_view threadName) noexc
 
 FrameAction decideFrameAction(std::string_view effectiveProfile,
                               const HostConfig& host,
-                              uint64_t presentIndex) noexcept {
+                              uint64_t presentIndex,
+                              int64_t elapsedSinceFirstPresentNs) noexcept {
     if (effectiveProfile != "host" || !host.headless_render_bypass) {
         return FrameAction{
             .bypass_draws = false,
             .perform_blackout_clear = false,
             .is_preview_frame = false,
             .target_present_fps = 0,
+            .delay_active = false,
+            .delay_remaining_seconds = 0,
+        };
+    }
+
+    const int delaySeconds =
+        std::clamp(host.headless_delay_seconds, kMinHostHeadlessDelaySeconds,
+                   kMaxHostHeadlessDelaySeconds);
+    constexpr int64_t kNsPerSecond = 1'000'000'000LL;
+    const int64_t delayNs = static_cast<int64_t>(delaySeconds) * kNsPerSecond;
+
+    if (delaySeconds > 0 &&
+        (elapsedSinceFirstPresentNs < 0 || elapsedSinceFirstPresentNs < delayNs)) {
+        int remainingSeconds = delaySeconds;
+        if (elapsedSinceFirstPresentNs >= 0) {
+            const int64_t remainingNs = delayNs - elapsedSinceFirstPresentNs;
+            remainingSeconds =
+                static_cast<int>((remainingNs + kNsPerSecond - 1) / kNsPerSecond);
+        }
+        return FrameAction{
+            .bypass_draws = false,
+            .perform_blackout_clear = false,
+            .is_preview_frame = false,
+            .target_present_fps = 0,
+            .delay_active = true,
+            .delay_remaining_seconds = remainingSeconds,
         };
     }
 
@@ -31,20 +58,28 @@ FrameAction decideFrameAction(std::string_view effectiveProfile,
     const int clampedEveryN =
         std::clamp(host.render_every_n_frames, kMinHostRenderEveryN, kMaxHostRenderEveryN);
 
-    if (clampedEveryN > 0 && (presentIndex % static_cast<uint64_t>(clampedEveryN)) == 0) {
+    if (clampedEveryN == 0) {
+        // Pure blackout mode: skip all draws and optionally clear to #000000.
         return FrameAction{
-            .bypass_draws = false,
-            .perform_blackout_clear = false,
-            .is_preview_frame = true,
+            .bypass_draws = true,
+            .perform_blackout_clear = host.blackout_clear,
+            .is_preview_frame = false,
             .target_present_fps = clampedPresentFps,
+            .delay_active = false,
+            .delay_remaining_seconds = 0,
         };
     }
 
+    // Zero-strobe preview mode (clampedEveryN > 0): never perform #000000 blackout clears
+    // between live preview frames.
+    const bool isPreview = (presentIndex % static_cast<uint64_t>(clampedEveryN)) == 0;
     return FrameAction{
-        .bypass_draws = true,
-        .perform_blackout_clear = host.blackout_clear,
-        .is_preview_frame = false,
+        .bypass_draws = !isPreview,
+        .perform_blackout_clear = false,
+        .is_preview_frame = isPreview,
         .target_present_fps = clampedPresentFps,
+        .delay_active = false,
+        .delay_remaining_seconds = 0,
     };
 }
 

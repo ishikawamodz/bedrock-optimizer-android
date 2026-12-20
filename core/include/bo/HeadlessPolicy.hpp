@@ -12,6 +12,8 @@ struct FrameAction {
     bool perform_blackout_clear = false;
     bool is_preview_frame = false;
     int target_present_fps = 0;
+    bool delay_active = false;
+    int delay_remaining_seconds = 0;
 
     bool operator==(const FrameAction&) const = default;
 };
@@ -23,6 +25,7 @@ struct FrameAction {
 
 [[nodiscard]] FrameAction decideFrameAction(std::string_view effectiveProfile,
                                             const HostConfig& host,
-                                            uint64_t presentIndex) noexcept;
+                                            uint64_t presentIndex,
+                                            int64_t elapsedSinceFirstPresentNs = -1) noexcept;
 
 } // namespace bo

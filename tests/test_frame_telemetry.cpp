@@ -28,7 +28,8 @@ bool approxEqual(double a, double b, double eps = 0.05) { return std::fabs(a - b
 
 void testZeroAndSingleSampleSafety() {
     bo::FrameTelemetry telemetry;
-    telemetry.setRuntimeContext("client", false, true, true, false);
+    // Two-tier coexistence: eglSwapBuffers active at Lowest priority while glDraw* is yielded.
+    telemetry.setRuntimeContext("client", false, true, false, true, false, 0);
 
     // 0 samples
     const auto s0 = telemetry.snapshot();
@@ -42,22 +43,26 @@ void testZeroAndSingleSampleSafety() {
     BO_EXPECT(s0.max_frame_ms == 0.0);
     BO_EXPECT(s0.active_backend == bo::GraphicsBackend::Unknown);
     BO_EXPECT(s0.effective_profile == "client");
+    BO_EXPECT(!s0.headless_active);
+    BO_EXPECT(s0.headless_delay_remaining_seconds == 0);
     BO_EXPECT(s0.gles_hooks_yielded);
-    BO_EXPECT(s0.vulkan_hooks_active);
-    BO_EXPECT(!s0.gles_hooks_active);
+    BO_EXPECT(!s0.vulkan_hooks_active);
+    BO_EXPECT(s0.egl_swap_hook_active);
+    BO_EXPECT(!s0.gles_draw_hooks_active);
+    BO_EXPECT(s0.gles_hooks_active); // true because egl_swap_hook_active is true
 
     // 1 present (0 frame deltas yet) -> zero-division safe
-    telemetry.recordPresent(1'000'000'000LL, bo::GraphicsBackend::Vulkan, "MCPE-Render");
+    telemetry.recordPresent(1'000'000'000LL, bo::GraphicsBackend::OpenGLES, "Rendering Pool(");
     const auto s1 = telemetry.snapshot();
     BO_EXPECT(s1.total_presents == 1);
     BO_EXPECT(s1.sample_count == 0);
     BO_EXPECT(s1.avg_fps == 0.0);
     BO_EXPECT(s1.one_percent_low_fps == 0.0);
-    BO_EXPECT(s1.active_backend == bo::GraphicsBackend::Vulkan);
-    BO_EXPECT(s1.render_thread_name == "MCPE-Render");
+    BO_EXPECT(s1.active_backend == bo::GraphicsBackend::OpenGLES);
+    BO_EXPECT(s1.render_thread_name == "Rendering Pool(");
 
     // Non-positive delta ignored safely
-    telemetry.recordPresent(1'000'000'000LL, bo::GraphicsBackend::Vulkan, "MCPE-Render");
+    telemetry.recordPresent(1'000'000'000LL, bo::GraphicsBackend::OpenGLES, "Rendering Pool(");
     const auto sDup = telemetry.snapshot();
     BO_EXPECT(sDup.total_presents == 2);
     BO_EXPECT(sDup.sample_count == 0);
@@ -65,7 +70,7 @@ void testZeroAndSingleSampleSafety() {
 
 void testPercentilesAndOnePercentLow() {
     bo::FrameTelemetry telemetry;
-    telemetry.setRuntimeContext("client", false, false, true, false);
+    telemetry.setRuntimeContext("client", false, false, true, false, false, 0);
 
     // Record 101 presents -> 100 deltas:
     // 94 frames @ 10 ms, 5 frames @ 20 ms, 1 spike frame @ 100 ms.
@@ -134,18 +139,37 @@ void testRingBufferRollover() {
 
 void testJsonFormattingAndAtomicWrite() {
     bo::FrameTelemetry telemetry;
-    telemetry.setRuntimeContext("host", true, true, true, false);
+    telemetry.setRuntimeContext("host", false, true, true, true, false, 18);
     telemetry.recordPresent(100'000'000LL, bo::GraphicsBackend::Vulkan, "MCPE-Render", 0, false);
     telemetry.recordPresent(200'000'000LL, bo::GraphicsBackend::Vulkan, "MCPE-Render", 95'000'000LL,
                             false);
     telemetry.recordSkippedDrawCall(1234);
 
+    const auto delaySnap = telemetry.snapshot();
+    BO_EXPECT(!delaySnap.headless_active);
+    BO_EXPECT(delaySnap.headless_delay_remaining_seconds == 18);
+    BO_EXPECT(delaySnap.egl_swap_hook_active);
+    BO_EXPECT(!delaySnap.gles_draw_hooks_active);
+    BO_EXPECT(delaySnap.gles_hooks_active);
+
+    const std::string delaySummary = bo::formatTelemetrySummary(delaySnap);
+    BO_EXPECT(delaySummary.find("headless=off") != std::string::npos);
+    BO_EXPECT(delaySummary.find("headless_delay_s=18") != std::string::npos);
+    BO_EXPECT(delaySummary.find("egl_swap=on") != std::string::npos);
+    BO_EXPECT(delaySummary.find("gles_draw=off") != std::string::npos);
+    BO_EXPECT(delaySummary.find("gles_yield=true") != std::string::npos);
+
+    // Transition to active headless after delay completes.
+    telemetry.setHeadlessState(true, 0);
     const auto snap = telemetry.snapshot();
     const std::string summary = bo::formatTelemetrySummary(snap);
     BO_EXPECT(summary.find("backend=Vulkan") != std::string::npos);
     BO_EXPECT(summary.find("profile=host") != std::string::npos);
     BO_EXPECT(summary.find("headless=on") != std::string::npos);
+    BO_EXPECT(summary.find("headless_delay_s=0") != std::string::npos);
     BO_EXPECT(summary.find("skipped_draws=1234") != std::string::npos);
+    BO_EXPECT(summary.find("egl_swap=on") != std::string::npos);
+    BO_EXPECT(summary.find("gles_draw=off") != std::string::npos);
 
     const std::string jsonStr = bo::formatTelemetryJson(snap, bo::kModVersion, 2);
     const auto parsed = nlohmann::json::parse(jsonStr);
@@ -153,10 +177,14 @@ void testJsonFormattingAndAtomicWrite() {
     BO_EXPECT(parsed.at("mod_version") == std::string(bo::kModVersion));
     BO_EXPECT(parsed.at("effective_profile") == "host");
     BO_EXPECT(parsed.at("headless_active") == true);
+    BO_EXPECT(parsed.at("headless_delay_remaining_seconds") == 0);
     BO_EXPECT(parsed.at("active_backend") == "Vulkan");
     BO_EXPECT(parsed.at("render_thread_name") == "MCPE-Render");
-    BO_EXPECT(parsed.at("hooks").at("gles_hooks_yielded") == true);
     BO_EXPECT(parsed.at("hooks").at("vulkan_hooks_active") == true);
+    BO_EXPECT(parsed.at("hooks").at("gles_hooks_active") == true);
+    BO_EXPECT(parsed.at("hooks").at("egl_swap_hook_active") == true);
+    BO_EXPECT(parsed.at("hooks").at("gles_draw_hooks_active") == false);
+    BO_EXPECT(parsed.at("hooks").at("gles_hooks_yielded") == true);
     BO_EXPECT(parsed.at("frames").at("sample_count") == 1);
     BO_EXPECT(parsed.at("frames").at("total_presents") == 2);
     BO_EXPECT(approxEqual(parsed.at("frames").at("avg_fps").get<double>(), 10.0, 0.1));
@@ -171,6 +199,8 @@ void testJsonFormattingAndAtomicWrite() {
     std::ifstream in(path);
     const auto diskJson = nlohmann::json::parse(in);
     BO_EXPECT(diskJson.at("active_backend") == "Vulkan");
+    BO_EXPECT(diskJson.at("hooks").at("egl_swap_hook_active") == true);
+    BO_EXPECT(diskJson.at("hooks").at("gles_draw_hooks_active") == false);
 
     std::error_code ec;
     std::filesystem::remove(path, ec);

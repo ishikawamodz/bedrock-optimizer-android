@@ -95,7 +95,7 @@ template <> struct pl::config::Schema<bo::HostConfig> {
         if (name == "blackout_clear") {
             return bo::detail::makeFieldSchema(
                 "AMOLED Blackout Clear",
-                "Clear color buffer to pure #000000 black when bypassing draw calls in host profile.");
+                "Clear color buffer to pure #000000 black when bypassing draw calls in host profile (active only when render_every_n_frames is 0; disabled in preview mode to prevent strobing).");
         }
         if (name == "max_present_fps") {
             return bo::detail::makeFieldSchema(
@@ -107,9 +107,16 @@ template <> struct pl::config::Schema<bo::HostConfig> {
         if (name == "render_every_n_frames") {
             return bo::detail::makeFieldSchema(
                 "Render Every N Frames",
-                "Render 1 live preview frame every N presents for scrcpy inspection (0 = pure blackout).",
+                "Render 1 live preview frame every N presents for scrcpy inspection without blackout strobing (0 = pure blackout).",
                 static_cast<double>(bo::kMinHostRenderEveryN),
                 static_cast<double>(bo::kMaxHostRenderEveryN));
+        }
+        if (name == "headless_delay_seconds") {
+            return bo::detail::makeFieldSchema(
+                "Headless Startup Delay (s)",
+                "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage, keeping menus and world loading responsive (0-300s).",
+                static_cast<double>(bo::kMinHostHeadlessDelaySeconds),
+                static_cast<double>(bo::kMaxHostHeadlessDelaySeconds));
         }
         return {};
     }
@@ -178,12 +185,12 @@ template <> struct pl::config::Schema<bo::CoexistenceConfig> {
         if (name == "yield_to_sodium_plus") {
             return bo::detail::makeFieldSchema(
                 "Yield to Sodium+",
-                "Yield OpenGL ES/EGL graphics hooks when Sodium+ is detected.");
+                "Yield intrusive glDraw* hooks and GL blackout clears when Sodium+ is detected, while keeping eglSwapBuffers telemetry and client frame pacing active at lowest priority.");
         }
         if (name == "yield_to_bedrock_tools") {
             return bo::detail::makeFieldSchema(
                 "Yield to BedrockTools",
-                "Yield OpenGL ES/EGL graphics hooks when BedrockTools is detected.");
+                "Yield intrusive glDraw* hooks and GL blackout clears when BedrockTools is detected, while keeping eglSwapBuffers telemetry and client frame pacing active at lowest priority.");
         }
         return {};
     }

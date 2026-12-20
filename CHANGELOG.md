@@ -4,6 +4,21 @@ All notable changes to Bedrock Optimizer Android are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-20
+
+### Added
+- **Milestone L1.1 — Host Startup Menu Delay, Zero-Strobe Preview Policy & Two-Tier Coexistence**:
+  - **Config Schema `v3`** with smooth `v1/v2 -> v3` upgrade compatibility:
+    - `host.headless_delay_seconds` (default `30`, clamped `[0, 300]`): Delays host draw bypass and `#000000` blackout until after the first eligible game present plus the configured delay window, keeping menus and world loading responsive.
+  - **Two-Tier `Sodium+` / `BedrockTools` Coexistence**:
+    - When `coexistence.yield_gles_hooks` is active, yields all intrusive `glDraw*` hooks and disables GL blackout state mutation while keeping `eglSwapBuffers` attached at `pl::memory::HookPriority::Lowest` for read-only FPS / 1% low telemetry and client frame pacing.
+  - **Granular Hook & Delay Telemetry**:
+    - Added `egl_swap_hook_active`, `gles_draw_hooks_active`, and `headless_delay_remaining_seconds` to `TelemetrySnapshot`, `telemetry_snapshot.json`, `logcat` telemetry summaries, and startup/late-attach logs.
+
+### Fixed
+- **Zero-Strobe Preview Policy**: Disabled `#000000` blackout clears whenever `host.render_every_n_frames > 0` so periodic `scrcpy` preview frames no longer flash black between previews (pure `#000000` blackout runs only when `render_every_n_frames == 0`).
+- **Frame-0 Menu Freeze Prevention**: `GraphicsHooks::install()` evaluates Frame 0 with `elapsed = -1` and tracks `mFirstEligiblePresentNs` atomically via `compare_exchange_strong` (reset on `install()`/`uninstall()`), ensuring `mBypassDrawsActive` and `mBlackoutClearActive` start `false` whenever `headless_delay_seconds > 0`.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

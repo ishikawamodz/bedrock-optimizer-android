@@ -78,6 +78,7 @@ OrderedJson toOrderedJson(const OptimizerConfig& config) {
              {"blackout_clear", config.host.blackout_clear},
              {"max_present_fps", config.host.max_present_fps},
              {"render_every_n_frames", config.host.render_every_n_frames},
+             {"headless_delay_seconds", config.host.headless_delay_seconds},
          }},
         {"telemetry",
          OrderedJson{
@@ -147,6 +148,8 @@ std::vector<std::string> validateAndNormalize(OptimizerConfig& config) {
                "host.max_present_fps", warnings);
     clampField(config.host.render_every_n_frames, kMinHostRenderEveryN, kMaxHostRenderEveryN,
                "host.render_every_n_frames", warnings);
+    clampField(config.host.headless_delay_seconds, kMinHostHeadlessDelaySeconds,
+               kMaxHostHeadlessDelaySeconds, "host.headless_delay_seconds", warnings);
 
     clampField(config.telemetry.snapshot_interval_seconds, kMinTelemetrySnapshotIntervalSeconds,
                kMaxTelemetrySnapshotIntervalSeconds, "telemetry.snapshot_interval_seconds",
@@ -224,6 +227,8 @@ ConfigParseResult parseConfigJson(std::string_view jsonText) {
                               result.warnings);
                 readIfMatches(host, "render_every_n_frames",
                               result.config.host.render_every_n_frames, result.warnings);
+                readIfMatches(host, "headless_delay_seconds",
+                              result.config.host.headless_delay_seconds, result.warnings);
             } else {
                 result.warnings.emplace_back(
                     "Field 'host' is not a JSON object; keeping defaults");
@@ -416,6 +421,7 @@ std::string generateConfigSchemaJson(int indent) {
                        {"blackout_clear", defaults.host.blackout_clear},
                        {"max_present_fps", defaults.host.max_present_fps},
                        {"render_every_n_frames", defaults.host.render_every_n_frames},
+                       {"headless_delay_seconds", defaults.host.headless_delay_seconds},
                    }},
                   {"properties",
                    OrderedJson{
@@ -433,7 +439,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.host.blackout_clear},
                             {"title", "AMOLED Blackout Clear"},
                             {"description",
-                             "Clear color buffer to pure #000000 black when bypassing draw calls in host profile."},
+                             "Clear color buffer to pure #000000 black when bypassing draw calls in host profile (active only when render_every_n_frames is 0; disabled in preview mode to prevent strobing)."},
                         }},
                        {"max_present_fps",
                         OrderedJson{
@@ -451,9 +457,19 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.host.render_every_n_frames},
                             {"title", "Render Every N Frames"},
                             {"description",
-                             "Render 1 live preview frame every N presents for scrcpy inspection (0 = pure blackout)."},
+                             "Render 1 live preview frame every N presents for scrcpy inspection without blackout strobing (0 = pure blackout)."},
                             {"minimum", kMinHostRenderEveryN},
                             {"maximum", kMaxHostRenderEveryN},
+                        }},
+                       {"headless_delay_seconds",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.host.headless_delay_seconds},
+                            {"title", "Headless Startup Delay (s)"},
+                            {"description",
+                             "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage, keeping menus and world loading responsive (0-300s)."},
+                            {"minimum", kMinHostHeadlessDelaySeconds},
+                            {"maximum", kMaxHostHeadlessDelaySeconds},
                         }},
                    }},
               }},
@@ -561,7 +577,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.coexistence.yield_to_sodium_plus},
                             {"title", "Yield to Sodium+"},
                             {"description",
-                             "Yield OpenGL ES/EGL graphics hooks when Sodium+ is detected."},
+                             "Yield intrusive glDraw* hooks and GL blackout clears when Sodium+ is detected, while keeping eglSwapBuffers telemetry and client frame pacing active at lowest priority."},
                         }},
                        {"yield_to_bedrock_tools",
                         OrderedJson{
@@ -569,7 +585,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.coexistence.yield_to_bedrock_tools},
                             {"title", "Yield to BedrockTools"},
                             {"description",
-                             "Yield OpenGL ES/EGL graphics hooks when BedrockTools is detected."},
+                             "Yield intrusive glDraw* hooks and GL blackout clears when BedrockTools is detected, while keeping eglSwapBuffers telemetry and client frame pacing active at lowest priority."},
                         }},
                    }},
               }},
