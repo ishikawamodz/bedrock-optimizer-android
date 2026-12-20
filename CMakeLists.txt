@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(bedrock_optimizer VERSION 0.2.1 LANGUAGES CXX)
+project(bedrock_optimizer VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,8 @@ add_library(bedrock_optimizer_core STATIC
     core/src/FrameTelemetry.cpp
     core/src/FramePacer.cpp
     core/src/HeadlessPolicy.cpp
+    core/src/DoubleTapDetector.cpp
+    core/src/Arm64XrefResolver.cpp
 )
 
 target_include_directories(bedrock_optimizer_core
@@ -115,6 +117,8 @@ if(BO_BUILD_HOST_TESTS)
     bo_add_unit_test(test_frame_telemetry tests/test_frame_telemetry.cpp)
     bo_add_unit_test(test_frame_pacer tests/test_frame_pacer.cpp)
     bo_add_unit_test(test_headless_policy tests/test_headless_policy.cpp)
+    bo_add_unit_test(test_double_tap_detector tests/test_double_tap_detector.cpp)
+    bo_add_unit_test(test_arm64_xref_resolver tests/test_arm64_xref_resolver.cpp)
 endif()
 
 if(BO_BUILD_ANDROID_MOD)
@@ -127,13 +131,15 @@ if(BO_BUILD_ANDROID_MOD)
             "Unsupported Android ABI '${CMAKE_ANDROID_ARCH_ABI}'. Bedrock Optimizer targets arm64-v8a only.")
     endif()
 
-    # Verified upstream preloader-android 0.2.3 (commit 92a5b2d49724ff76e66378b7b753373054fd7301).
+    # Pinned to exact LeviLauncher-Android v1.7.8 preloader submodule commit
+    # (cc08b40a31471d3e2dedb267f5f17b28da2b0604) because cc08b40a appends ModuleInfo::onKeybind
+    # (ABI break against 0.2.3's ModuleInfo struct layout when calling pl::modmenu::registerModule).
     # SOURCE_SUBDIR defers add_subdirectory until explicit Android linking below.
     FetchContent_Declare(
         preloader_android
-        GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git
-        GIT_TAG 0.2.3
-        GIT_SHALLOW TRUE
+        URL https://github.com/LiteLDev/preloader-android/archive/cc08b40a31471d3e2dedb267f5f17b28da2b0604.tar.gz
+        URL_HASH SHA256=7cde0b815f91e1d428f8164f1bd5ea802dc96a07f1e0705140539eaf4838cb7a
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         SOURCE_SUBDIR cmake/preloader-sdk
     )
     FetchContent_Declare(
@@ -190,6 +196,8 @@ if(BO_BUILD_ANDROID_MOD)
     add_library(${MOD_LIBRARY_NAME} SHARED
         src/main.cpp
         src/hooks/GraphicsHooks.cpp
+        src/host/HostControls.cpp
+        src/engine/EngineProbeRunner.cpp
         src/mod/BedrockOptimizerMod.cpp
     )
 

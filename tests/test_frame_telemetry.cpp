@@ -161,10 +161,15 @@ void testJsonFormattingAndAtomicWrite() {
 
     // Transition to active headless after delay completes.
     telemetry.setHeadlessState(true, 0);
+    telemetry.setHostControlState(true, "manual");
     const auto snap = telemetry.snapshot();
+    BO_EXPECT(snap.manual_blackout_requested);
+    BO_EXPECT(snap.host_trigger_mode == "manual");
     const std::string summary = bo::formatTelemetrySummary(snap);
     BO_EXPECT(summary.find("backend=Vulkan") != std::string::npos);
     BO_EXPECT(summary.find("profile=host") != std::string::npos);
+    BO_EXPECT(summary.find("trigger=manual") != std::string::npos);
+    BO_EXPECT(summary.find("manual_blackout=on") != std::string::npos);
     BO_EXPECT(summary.find("headless=on") != std::string::npos);
     BO_EXPECT(summary.find("headless_delay_s=0") != std::string::npos);
     BO_EXPECT(summary.find("skipped_draws=1234") != std::string::npos);
@@ -176,6 +181,8 @@ void testJsonFormattingAndAtomicWrite() {
     BO_EXPECT(parsed.at("mod_id") == "bedrock_optimizer");
     BO_EXPECT(parsed.at("mod_version") == std::string(bo::kModVersion));
     BO_EXPECT(parsed.at("effective_profile") == "host");
+    BO_EXPECT(parsed.at("host_trigger_mode") == "manual");
+    BO_EXPECT(parsed.at("manual_blackout_requested") == true);
     BO_EXPECT(parsed.at("headless_active") == true);
     BO_EXPECT(parsed.at("headless_delay_remaining_seconds") == 0);
     BO_EXPECT(parsed.at("active_backend") == "Vulkan");
@@ -199,11 +206,62 @@ void testJsonFormattingAndAtomicWrite() {
     std::ifstream in(path);
     const auto diskJson = nlohmann::json::parse(in);
     BO_EXPECT(diskJson.at("active_backend") == "Vulkan");
+    BO_EXPECT(diskJson.at("host_trigger_mode") == "manual");
+    BO_EXPECT(diskJson.at("manual_blackout_requested") == true);
     BO_EXPECT(diskJson.at("hooks").at("egl_swap_hook_active") == true);
     BO_EXPECT(diskJson.at("hooks").at("gles_draw_hooks_active") == false);
 
     std::error_code ec;
     std::filesystem::remove(path, ec);
+}
+
+void testResetSamplesOnlyPreservesCumulativeCounters() {
+    bo::FrameTelemetry telemetry;
+    telemetry.setRuntimeContext("host", true, false, true, false, false, 0, true, "manual");
+
+    int64_t t = 1'000'000'000LL;
+    telemetry.recordPresent(t, bo::GraphicsBackend::Vulkan, "MCPE-Render");
+    for (int i = 0; i < 10; ++i) {
+        t += 100'000'000LL; // 10 FPS host blackout samples
+        telemetry.recordPresent(t, bo::GraphicsBackend::Vulkan, "MCPE-Render", 90'000'000LL, false);
+    }
+    telemetry.recordSkippedDrawCall(500);
+
+    const auto beforeReset = telemetry.snapshot();
+    BO_EXPECT(beforeReset.sample_count == 10);
+    BO_EXPECT(beforeReset.total_presents == 11);
+    BO_EXPECT(beforeReset.skipped_draw_calls == 500);
+    BO_EXPECT(approxEqual(beforeReset.avg_fps, 10.0, 0.1));
+
+    // Exit blackout -> resetSamplesOnly() clears stale 10 FPS deltas without wiping totals.
+    telemetry.setHostControlState(false, "manual");
+    telemetry.setHeadlessState(false, 0);
+    telemetry.resetSamplesOnly();
+
+    const auto immediatelyAfter = telemetry.snapshot();
+    BO_EXPECT(immediatelyAfter.sample_count == 0);
+    BO_EXPECT(immediatelyAfter.avg_fps == 0.0);
+    BO_EXPECT(immediatelyAfter.total_presents == 11);
+    BO_EXPECT(immediatelyAfter.skipped_draw_calls == 500);
+    BO_EXPECT(immediatelyAfter.active_backend == bo::GraphicsBackend::Vulkan);
+    BO_EXPECT(immediatelyAfter.render_thread_name == "MCPE-Render");
+    BO_EXPECT(!immediatelyAfter.manual_blackout_requested);
+
+    // First present after reset establishes baseline (no huge gap delta!); second starts 60 FPS window.
+    t += 500'000'000LL;
+    telemetry.recordPresent(t, bo::GraphicsBackend::Vulkan, "MCPE-Render");
+    BO_EXPECT(telemetry.snapshot().sample_count == 0);
+
+    for (int i = 0; i < 5; ++i) {
+        t += 16'666'667LL; // ~60 FPS
+        telemetry.recordPresent(t, bo::GraphicsBackend::Vulkan, "MCPE-Render");
+    }
+    const auto afterWake = telemetry.snapshot();
+    BO_EXPECT(afterWake.sample_count == 5);
+    BO_EXPECT(afterWake.total_presents == 17);
+    BO_EXPECT(afterWake.skipped_draw_calls == 500);
+    BO_EXPECT(approxEqual(afterWake.avg_fps, 60.0, 0.2));
+    BO_EXPECT(approxEqual(afterWake.one_percent_low_fps, 60.0, 0.2));
 }
 
 } // namespace
@@ -213,6 +271,7 @@ int main() {
     testPercentilesAndOnePercentLow();
     testRingBufferRollover();
     testJsonFormattingAndAtomicWrite();
+    testResetSamplesOnlyPreservesCumulativeCounters();
 
     if (gFailures > 0) {
         std::cerr << "test_frame_telemetry failed with " << gFailures << " error(s)\n";

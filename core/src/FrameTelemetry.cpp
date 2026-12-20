@@ -56,12 +56,16 @@ void FrameTelemetry::setRuntimeContext(std::string_view effectiveProfile,
                                        bool vulkanHooksActive,
                                        bool eglSwapHookActive,
                                        bool glesDrawHooksActive,
-                                       int headlessDelayRemainingSeconds) {
+                                       int headlessDelayRemainingSeconds,
+                                       bool manualBlackoutRequested,
+                                       std::string_view hostTriggerMode) {
     mHeadlessActive.store(headlessActive, std::memory_order_release);
     mHeadlessDelayRemainingSeconds.store(std::max(0, headlessDelayRemainingSeconds),
                                          std::memory_order_release);
+    mManualBlackoutRequested.store(manualBlackoutRequested, std::memory_order_release);
     std::lock_guard<std::mutex> lock(mMutex);
     copyTruncated(mEffectiveProfile, effectiveProfile.empty() ? "client" : effectiveProfile);
+    copyTruncated(mHostTriggerMode, hostTriggerMode.empty() ? "manual" : hostTriggerMode);
     mGlesHooksYielded = glesHooksYielded;
     mVulkanHooksActive = vulkanHooksActive;
     mEglSwapHookActive = eglSwapHookActive;
@@ -76,6 +80,16 @@ void FrameTelemetry::setHeadlessState(bool active, int delayRemainingSeconds) no
     mHeadlessActive.store(active, std::memory_order_release);
     mHeadlessDelayRemainingSeconds.store(std::max(0, delayRemainingSeconds),
                                          std::memory_order_release);
+}
+
+void FrameTelemetry::setHostControlState(bool manualBlackoutRequested,
+                                         std::string_view hostTriggerMode) noexcept {
+    mManualBlackoutRequested.store(manualBlackoutRequested, std::memory_order_release);
+    try {
+        std::lock_guard<std::mutex> lock(mMutex);
+        copyTruncated(mHostTriggerMode, hostTriggerMode.empty() ? "manual" : hostTriggerMode);
+    } catch (...) {
+    }
 }
 
 void FrameTelemetry::recordPresent(int64_t monotonicNowNs,
@@ -120,11 +134,24 @@ void FrameTelemetry::recordSkippedDrawCall(uint64_t count) noexcept {
     mSkippedDrawCalls.fetch_add(count, std::memory_order_relaxed);
 }
 
+void FrameTelemetry::resetSamplesOnly() noexcept {
+    try {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mFrameDeltasNs.fill(0);
+        mWriteIndex = 0;
+        mSampleCount = 0;
+        mLastPresentNs = 0;
+        mHasLastPresent = false;
+    } catch (...) {
+    }
+}
+
 void FrameTelemetry::reset() {
     mTotalPresents.store(0, std::memory_order_relaxed);
     mSkippedDrawCalls.store(0, std::memory_order_relaxed);
     mPreviewFramesRendered.store(0, std::memory_order_relaxed);
     mTotalPacedWaitNs.store(0, std::memory_order_relaxed);
+    mManualBlackoutRequested.store(false, std::memory_order_release);
 
     std::lock_guard<std::mutex> lock(mMutex);
     mFrameDeltasNs.fill(0);
@@ -145,6 +172,7 @@ TelemetrySnapshot FrameTelemetry::snapshot() const {
     out.headless_active = mHeadlessActive.load(std::memory_order_acquire);
     out.headless_delay_remaining_seconds =
         mHeadlessDelayRemainingSeconds.load(std::memory_order_acquire);
+    out.manual_blackout_requested = mManualBlackoutRequested.load(std::memory_order_acquire);
 
     std::array<int64_t, kTelemetryRingCapacity> samples{};
     std::size_t sampleCount = 0;
@@ -158,6 +186,7 @@ TelemetrySnapshot FrameTelemetry::snapshot() const {
         out.active_backend = mActiveBackend;
         out.render_thread_name = mRenderThreadName.data();
         out.effective_profile = mEffectiveProfile.data();
+        out.host_trigger_mode = mHostTriggerMode.data();
         out.gles_hooks_yielded = mGlesHooksYielded;
         out.vulkan_hooks_active = mVulkanHooksActive;
         out.egl_swap_hook_active = mEglSwapHookActive;
@@ -208,6 +237,8 @@ std::string formatTelemetrySummary(const TelemetrySnapshot& snapshot) {
     oss << std::fixed << std::setprecision(1)
         << "backend=" << toString(snapshot.active_backend)
         << " profile=" << snapshot.effective_profile
+        << " trigger=" << (snapshot.host_trigger_mode.empty() ? "manual" : snapshot.host_trigger_mode)
+        << " manual_blackout=" << (snapshot.manual_blackout_requested ? "on" : "off")
         << " headless=" << (snapshot.headless_active ? "on" : "off")
         << " headless_delay_s=" << snapshot.headless_delay_remaining_seconds
         << " fps=" << snapshot.avg_fps
@@ -235,6 +266,9 @@ std::string formatTelemetryJson(const TelemetrySnapshot& snapshot,
         {"mod_id", std::string(kModId)},
         {"mod_version", std::string(modVersion)},
         {"effective_profile", snapshot.effective_profile},
+        {"host_trigger_mode",
+         snapshot.host_trigger_mode.empty() ? std::string("manual") : snapshot.host_trigger_mode},
+        {"manual_blackout_requested", snapshot.manual_blackout_requested},
         {"headless_active", snapshot.headless_active},
         {"headless_delay_remaining_seconds", snapshot.headless_delay_remaining_seconds},
         {"active_backend", std::string(toString(snapshot.active_backend))},
