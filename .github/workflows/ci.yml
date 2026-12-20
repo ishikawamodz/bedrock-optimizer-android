@@ -47,12 +47,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK 28.2.13676358, CMake, and Ninja
         run: |
-          yes | sdkmanager "platforms;android-28" "ndk;28.2.13676358"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "${SDK_ROOT}" ]]; then
+            echo "ERROR: Android SDK root not found at ${SDK_ROOT}" >&2
+            exit 1
+          fi
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "${SDKMANAGER}" && -d "${SDK_ROOT}/cmdline-tools" ]]; then
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f -executable 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "${SDKMANAGER}" || ! -x "${SDKMANAGER}" ]]; then
+            echo "ERROR: sdkmanager not found under ${SDK_ROOT}/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER}"
+          { yes || true; } | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null
+          { yes || true; } | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "platforms;android-28" "ndk;28.2.13676358"
+          NDK_HOME="${SDK_ROOT}/ndk/28.2.13676358"
+          if [[ ! -d "${NDK_HOME}" ]]; then
+            echo "ERROR: Expected NDK directory missing after install: ${NDK_HOME}" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_HOME=${NDK_HOME}" >> "${GITHUB_ENV}"
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build unzip
 
@@ -73,6 +93,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bedrock-optimizer-arm64-v8a
+          if-no-files-found: error
           path: |
             dist/*.levipack
             dist/SHA256SUMS.txt
