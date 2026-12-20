@@ -6,10 +6,17 @@ readonly ANDROID_ABI="arm64-v8a"
 readonly ANDROID_PLATFORM="android-28"
 readonly ANDROID_STL="c++_shared"
 readonly MOD_ID="bedrock_optimizer"
-readonly MOD_VERSION="0.1.0"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+# Single source of truth for version from CMakeLists.txt.
+MOD_VERSION="$(sed -nE 's/^project\(bedrock_optimizer VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "${REPO_ROOT}/CMakeLists.txt" | head -n 1)"
+if [[ -z "${MOD_VERSION}" ]]; then
+    echo "ERROR: Unable to parse MOD_VERSION from ${REPO_ROOT}/CMakeLists.txt" >&2
+    exit 1
+fi
+readonly MOD_VERSION
 
 HOST_BUILD_DIR="${REPO_ROOT}/build-host-config"
 ANDROID_BUILD_DIR="${REPO_ROOT}/build-${ANDROID_ABI}"
@@ -85,6 +92,7 @@ main() {
     [[ -f "${toolchain_file}" ]] || die "Missing CMake Android toolchain file: ${toolchain_file}"
 
     echo "==> Using Android NDK: ${ndk_home}"
+    echo "==> Packaging ${MOD_ID} v${MOD_VERSION} (${ANDROID_ABI})"
 
     echo "==> [1/4] Building host config_generator and emitting canonical config files..."
     cmake -S "${REPO_ROOT}" -B "${HOST_BUILD_DIR}" -G Ninja \
@@ -113,7 +121,7 @@ main() {
     [[ -f "${built_so}" ]] || die "Expected built library not found: ${built_so}"
     [[ -f "${built_pack}" ]] || die "Expected .levipack not found: ${built_pack}"
 
-    echo "==> [3/4] Verifying AArch64 ELF architecture, exports, and zero-hook guardrail..."
+    echo "==> [3/4] Verifying AArch64 ELF architecture, 16 KB alignment, exports, and L1 guardrails..."
     local readelf_bin
     readelf_bin="$(resolve_readelf "${ndk_home}")"
 
@@ -124,12 +132,21 @@ main() {
         die "Built library ${built_so} is not an AArch64 ELF binary."
     fi
 
+    local program_headers
+    program_headers="$("${readelf_bin}" -l "${built_so}")"
+    local bad_load
+    bad_load="$(grep -E "^[[:space:]]*LOAD[[:space:]]" <<< "${program_headers}" | grep -v "0x4000" || true)"
+    if [[ -n "${bad_load}" ]] || ! grep -E -q "^[[:space:]]*LOAD[[:space:]]" <<< "${program_headers}"; then
+        echo "${program_headers}" >&2
+        die "Built library ${built_so} has PT_LOAD segment(s) without 16 KB (0x4000) alignment."
+    fi
+
     local dyn_section
     dyn_section="$("${readelf_bin}" -d "${built_so}")"
-    local forbidden_needed='libEGL\.so|libGLESv2\.so|libGLESv3\.so|libvulkan\.so|libdobby\.so'
+    local forbidden_needed='libEGL\.so|libGLESv2\.so|libGLESv3\.so|libvulkan\.so|libminecraftpe\.so|libdobby\.so'
     if grep -E -q "${forbidden_needed}" <<< "${dyn_section}"; then
         grep -E "${forbidden_needed}" <<< "${dyn_section}" >&2
-        die "Forbidden graphics/hook DT_NEEDED library detected in L0 binary: ${built_so}"
+        die "Forbidden DT_NEEDED library detected in L1 binary: ${built_so}"
     fi
 
     local dyn_syms
@@ -138,14 +155,16 @@ main() {
         die "Built library ${built_so} does not export PLGetModRegistration."
     fi
 
-    local forbidden_pattern='DobbyHook|GlossHook|GlossHookAddr|eglSwapBuffers|vkQueuePresentKHR'
-    if grep -E -q "${forbidden_pattern}" <<< "${dyn_syms}"; then
-        grep -E "${forbidden_pattern}" <<< "${dyn_syms}" >&2
-        die "Forbidden hook symbol detected in L0 zero-hook binary: ${built_so}"
+    # Verify Layer 1 uses dynamic dlsym + public pl::memory::hook (no direct EGL/GLES/Vulkan/minecraftpe/Dobby/Gloss imports).
+    local forbidden_dyn_syms='DobbyHook|GlossHook|GlossHookAddr|eglSwapBuffers|vkQueuePresentKHR|libminecraftpe'
+    if grep -E -q "${forbidden_dyn_syms}" <<< "${dyn_syms}"; then
+        grep -E "${forbidden_dyn_syms}" <<< "${dyn_syms}" >&2
+        die "Forbidden direct graphics/hook/game symbol detected in dynamic symbol table: ${built_so}"
     fi
 
     echo "==> [4/4] Staging .levipack and SHA256SUMS.txt into dist/..."
     mkdir -p "${DIST_DIR}"
+    rm -f "${DIST_DIR}/${MOD_ID}-"*"-${ANDROID_ABI}.levipack"
     local dist_pack="${DIST_DIR}/${MOD_ID}-${MOD_VERSION}-${ANDROID_ABI}.levipack"
     cp -f "${built_pack}" "${dist_pack}"
 

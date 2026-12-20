@@ -14,12 +14,50 @@ inline constexpr int kMaxBootStrikes = 10;
 inline constexpr int kMinBootGraceSeconds = 3;
 inline constexpr int kMaxBootGraceSeconds = 60;
 
+inline constexpr int kMinClientTargetFps = 20;
+inline constexpr int kMaxClientTargetFps = 120;
+
+inline constexpr int kMinHostMaxPresentFps = 4;
+inline constexpr int kMaxHostMaxPresentFps = 30;
+inline constexpr int kMinHostRenderEveryN = 0;
+inline constexpr int kMaxHostRenderEveryN = 120;
+
+inline constexpr int kMinTelemetrySnapshotIntervalSeconds = 1;
+inline constexpr int kMaxTelemetrySnapshotIntervalSeconds = 60;
+inline constexpr int kMinTelemetryLogSummaryIntervalSeconds = 5;
+inline constexpr int kMaxTelemetryLogSummaryIntervalSeconds = 300;
+
 struct SafeModeConfig {
     int max_boot_strikes = 2;
     int boot_grace_seconds = 10;
     bool force_safe_mode = false;
+    bool reset_strikes_now = false;
 
     bool operator==(const SafeModeConfig&) const = default;
+};
+
+struct ClientConfig {
+    int target_fps = 0;
+    bool precise_pacing = true;
+
+    bool operator==(const ClientConfig&) const = default;
+};
+
+struct HostConfig {
+    bool headless_render_bypass = true;
+    bool blackout_clear = true;
+    int max_present_fps = 10;
+    int render_every_n_frames = 0;
+
+    bool operator==(const HostConfig&) const = default;
+};
+
+struct TelemetryConfig {
+    bool enabled = true;
+    int snapshot_interval_seconds = 5;
+    int log_summary_interval_seconds = 15;
+
+    bool operator==(const TelemetryConfig&) const = default;
 };
 
 struct DiagnosticsConfig {
@@ -44,6 +82,9 @@ struct OptimizerConfig {
     bool enabled = true;
     std::string profile = "client";
     SafeModeConfig safe_mode{};
+    ClientConfig client{};
+    HostConfig host{};
+    TelemetryConfig telemetry{};
     DiagnosticsConfig diagnostics{};
     CoexistenceConfig coexistence{};
 
@@ -51,6 +92,9 @@ struct OptimizerConfig {
 };
 
 static_assert(std::is_aggregate_v<SafeModeConfig>, "SafeModeConfig must remain an aggregate");
+static_assert(std::is_aggregate_v<ClientConfig>, "ClientConfig must remain an aggregate");
+static_assert(std::is_aggregate_v<HostConfig>, "HostConfig must remain an aggregate");
+static_assert(std::is_aggregate_v<TelemetryConfig>, "TelemetryConfig must remain an aggregate");
 static_assert(std::is_aggregate_v<DiagnosticsConfig>, "DiagnosticsConfig must remain an aggregate");
 static_assert(std::is_aggregate_v<CoexistenceConfig>, "CoexistenceConfig must remain an aggregate");
 static_assert(std::is_aggregate_v<OptimizerConfig>, "OptimizerConfig must remain an aggregate");
@@ -63,6 +107,8 @@ struct ConfigParseResult {
 };
 
 [[nodiscard]] bool isValidProfile(std::string_view profile) noexcept;
+
+[[nodiscard]] std::string_view resolveEffectiveProfile(std::string_view configuredProfile) noexcept;
 
 [[nodiscard]] std::vector<std::string> validateAndNormalize(OptimizerConfig& config);
 

@@ -144,7 +144,7 @@ badaddr rwxp 0 0 0 /system/lib64/libGLESv3.so
 void testJsonReportFormattingAndAtomicWrite() {
     constexpr const char* kMaps = R"(
 7600000000-7600040000 r-xp 00000000 fd:02 501  /system/lib64/libvulkan.so
-7601000000-7601040000 r-xp 00000000 fd:04 502  /data/mods/Sodium+/libSodiumPlus.so
+7601000000-7601040000 r-xp 00000000 fd:04 502  /data/mods/Sodium+/libbedrock_sodium.so
 )";
     const auto result = bo::parseProcMaps(kMaps);
     const std::string summary = bo::formatProbeSummary(result);
@@ -155,7 +155,7 @@ void testJsonReportFormattingAndAtomicWrite() {
         bo::formatProbeReportJson(result, "post_grace", bo::kModVersion, "client", 2);
     const auto report = nlohmann::json::parse(jsonStr);
     BO_EXPECT(report.at("mod_id") == "bedrock_optimizer");
-    BO_EXPECT(report.at("mod_version") == "0.1.0");
+    BO_EXPECT(report.at("mod_version") == std::string(bo::kModVersion));
     BO_EXPECT(report.at("profile") == "client");
     BO_EXPECT(report.at("stage") == "post_grace");
     BO_EXPECT(report.at("graphics").at("backend") == "Vulkan");

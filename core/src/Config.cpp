@@ -44,6 +44,17 @@ void readIfMatches(const nlohmann::json& obj, const char* key, T& target,
     }
 }
 
+void clampField(int& value, int minValue, int maxValue, const char* fieldName,
+                std::vector<std::string>& warnings) {
+    const int clamped = std::clamp(value, minValue, maxValue);
+    if (clamped != value) {
+        warnings.push_back(std::string(fieldName) + " (" + std::to_string(value) +
+                           ") out of range [" + std::to_string(minValue) + ", " +
+                           std::to_string(maxValue) + "]; clamped to " + std::to_string(clamped));
+        value = clamped;
+    }
+}
+
 OrderedJson toOrderedJson(const OptimizerConfig& config) {
     return OrderedJson{
         {"version", config.version},
@@ -54,6 +65,25 @@ OrderedJson toOrderedJson(const OptimizerConfig& config) {
              {"max_boot_strikes", config.safe_mode.max_boot_strikes},
              {"boot_grace_seconds", config.safe_mode.boot_grace_seconds},
              {"force_safe_mode", config.safe_mode.force_safe_mode},
+             {"reset_strikes_now", config.safe_mode.reset_strikes_now},
+         }},
+        {"client",
+         OrderedJson{
+             {"target_fps", config.client.target_fps},
+             {"precise_pacing", config.client.precise_pacing},
+         }},
+        {"host",
+         OrderedJson{
+             {"headless_render_bypass", config.host.headless_render_bypass},
+             {"blackout_clear", config.host.blackout_clear},
+             {"max_present_fps", config.host.max_present_fps},
+             {"render_every_n_frames", config.host.render_every_n_frames},
+         }},
+        {"telemetry",
+         OrderedJson{
+             {"enabled", config.telemetry.enabled},
+             {"snapshot_interval_seconds", config.telemetry.snapshot_interval_seconds},
+             {"log_summary_interval_seconds", config.telemetry.log_summary_interval_seconds},
          }},
         {"diagnostics",
          OrderedJson{
@@ -75,6 +105,13 @@ bool isValidProfile(std::string_view profile) noexcept {
     return profile == "auto" || profile == "client" || profile == "host";
 }
 
+std::string_view resolveEffectiveProfile(std::string_view configuredProfile) noexcept {
+    if (configuredProfile == "host") {
+        return "host";
+    }
+    return "client";
+}
+
 std::vector<std::string> validateAndNormalize(OptimizerConfig& config) {
     std::vector<std::string> warnings;
 
@@ -92,27 +129,31 @@ std::vector<std::string> validateAndNormalize(OptimizerConfig& config) {
         config.profile = "client";
     }
 
-    const int clampedStrikes = std::clamp(config.safe_mode.max_boot_strikes,
-                                          kMinBootStrikes, kMaxBootStrikes);
-    if (clampedStrikes != config.safe_mode.max_boot_strikes) {
-        warnings.push_back("safe_mode.max_boot_strikes (" +
-                           std::to_string(config.safe_mode.max_boot_strikes) +
-                           ") out of range [" + std::to_string(kMinBootStrikes) + ", " +
-                           std::to_string(kMaxBootStrikes) + "]; clamped to " +
-                           std::to_string(clampedStrikes));
-        config.safe_mode.max_boot_strikes = clampedStrikes;
+    clampField(config.safe_mode.max_boot_strikes, kMinBootStrikes, kMaxBootStrikes,
+               "safe_mode.max_boot_strikes", warnings);
+    clampField(config.safe_mode.boot_grace_seconds, kMinBootGraceSeconds, kMaxBootGraceSeconds,
+               "safe_mode.boot_grace_seconds", warnings);
+
+    if (config.client.target_fps < 0) {
+        warnings.push_back("client.target_fps (" + std::to_string(config.client.target_fps) +
+                           ") cannot be negative; normalized to 0 (uncapped)");
+        config.client.target_fps = 0;
+    } else if (config.client.target_fps > 0) {
+        clampField(config.client.target_fps, kMinClientTargetFps, kMaxClientTargetFps,
+                   "client.target_fps", warnings);
     }
 
-    const int clampedGrace = std::clamp(config.safe_mode.boot_grace_seconds,
-                                        kMinBootGraceSeconds, kMaxBootGraceSeconds);
-    if (clampedGrace != config.safe_mode.boot_grace_seconds) {
-        warnings.push_back("safe_mode.boot_grace_seconds (" +
-                           std::to_string(config.safe_mode.boot_grace_seconds) +
-                           ") out of range [" + std::to_string(kMinBootGraceSeconds) + ", " +
-                           std::to_string(kMaxBootGraceSeconds) + "]; clamped to " +
-                           std::to_string(clampedGrace));
-        config.safe_mode.boot_grace_seconds = clampedGrace;
-    }
+    clampField(config.host.max_present_fps, kMinHostMaxPresentFps, kMaxHostMaxPresentFps,
+               "host.max_present_fps", warnings);
+    clampField(config.host.render_every_n_frames, kMinHostRenderEveryN, kMaxHostRenderEveryN,
+               "host.render_every_n_frames", warnings);
+
+    clampField(config.telemetry.snapshot_interval_seconds, kMinTelemetrySnapshotIntervalSeconds,
+               kMaxTelemetrySnapshotIntervalSeconds, "telemetry.snapshot_interval_seconds",
+               warnings);
+    clampField(config.telemetry.log_summary_interval_seconds,
+               kMinTelemetryLogSummaryIntervalSeconds, kMaxTelemetryLogSummaryIntervalSeconds,
+               "telemetry.log_summary_interval_seconds", warnings);
 
     return warnings;
 }
@@ -152,9 +193,55 @@ ConfigParseResult parseConfigJson(std::string_view jsonText) {
                               result.config.safe_mode.boot_grace_seconds, result.warnings);
                 readIfMatches(sm, "force_safe_mode",
                               result.config.safe_mode.force_safe_mode, result.warnings);
+                readIfMatches(sm, "reset_strikes_now",
+                              result.config.safe_mode.reset_strikes_now, result.warnings);
             } else {
                 result.warnings.emplace_back(
                     "Field 'safe_mode' is not a JSON object; keeping defaults");
+            }
+        }
+
+        if (parsed.contains("client")) {
+            if (parsed.at("client").is_object()) {
+                const auto& cli = parsed.at("client");
+                readIfMatches(cli, "target_fps", result.config.client.target_fps, result.warnings);
+                readIfMatches(cli, "precise_pacing", result.config.client.precise_pacing,
+                              result.warnings);
+            } else {
+                result.warnings.emplace_back(
+                    "Field 'client' is not a JSON object; keeping defaults");
+            }
+        }
+
+        if (parsed.contains("host")) {
+            if (parsed.at("host").is_object()) {
+                const auto& host = parsed.at("host");
+                readIfMatches(host, "headless_render_bypass",
+                              result.config.host.headless_render_bypass, result.warnings);
+                readIfMatches(host, "blackout_clear", result.config.host.blackout_clear,
+                              result.warnings);
+                readIfMatches(host, "max_present_fps", result.config.host.max_present_fps,
+                              result.warnings);
+                readIfMatches(host, "render_every_n_frames",
+                              result.config.host.render_every_n_frames, result.warnings);
+            } else {
+                result.warnings.emplace_back(
+                    "Field 'host' is not a JSON object; keeping defaults");
+            }
+        }
+
+        if (parsed.contains("telemetry")) {
+            if (parsed.at("telemetry").is_object()) {
+                const auto& tel = parsed.at("telemetry");
+                readIfMatches(tel, "enabled", result.config.telemetry.enabled, result.warnings);
+                readIfMatches(tel, "snapshot_interval_seconds",
+                              result.config.telemetry.snapshot_interval_seconds, result.warnings);
+                readIfMatches(tel, "log_summary_interval_seconds",
+                              result.config.telemetry.log_summary_interval_seconds,
+                              result.warnings);
+            } else {
+                result.warnings.emplace_back(
+                    "Field 'telemetry' is not a JSON object; keeping defaults");
             }
         }
 
@@ -242,6 +329,7 @@ std::string generateConfigSchemaJson(int indent) {
                        {"max_boot_strikes", defaults.safe_mode.max_boot_strikes},
                        {"boot_grace_seconds", defaults.safe_mode.boot_grace_seconds},
                        {"force_safe_mode", defaults.safe_mode.force_safe_mode},
+                       {"reset_strikes_now", defaults.safe_mode.reset_strikes_now},
                    }},
                   {"properties",
                    OrderedJson{
@@ -271,7 +359,146 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.safe_mode.force_safe_mode},
                             {"title", "Force Safe Mode"},
                             {"description",
-                             "Keep the mod in diagnostic-free Safe Mode on every launch."},
+                             "Keep the mod in hook-free Safe Mode on every launch."},
+                        }},
+                       {"reset_strikes_now",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.safe_mode.reset_strikes_now},
+                            {"title", "Reset Boot Strikes Now"},
+                            {"description",
+                             "One-shot non-root trigger that clears Safe Mode boot strikes on next launch and resets itself to false."},
+                        }},
+                   }},
+              }},
+             {"client",
+              OrderedJson{
+                  {"type", "object"},
+                  {"title", "Client Pacing"},
+                  {"description",
+                   "Frame pacing settings active in client/auto profile."},
+                  {"default",
+                   OrderedJson{
+                       {"target_fps", defaults.client.target_fps},
+                       {"precise_pacing", defaults.client.precise_pacing},
+                   }},
+                  {"properties",
+                   OrderedJson{
+                       {"target_fps",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.client.target_fps},
+                            {"title", "Target FPS"},
+                            {"description",
+                             "Client frame cap in FPS (0 = uncapped; non-zero clamped to 20-120)."},
+                            {"minimum", 0},
+                            {"maximum", kMaxClientTargetFps},
+                        }},
+                       {"precise_pacing",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.client.precise_pacing},
+                            {"title", "Precise Pacing"},
+                            {"description",
+                             "Use a short sub-millisecond spin finish for tighter frametime stability when Target FPS is active."},
+                        }},
+                   }},
+              }},
+             {"host",
+              OrderedJson{
+                  {"type", "object"},
+                  {"title", "Host Headless Mode"},
+                  {"description",
+                   "ANR-safe headless GPU draw bypass and AMOLED blackout settings active only when profile is host."},
+                  {"default",
+                   OrderedJson{
+                       {"headless_render_bypass", defaults.host.headless_render_bypass},
+                       {"blackout_clear", defaults.host.blackout_clear},
+                       {"max_present_fps", defaults.host.max_present_fps},
+                       {"render_every_n_frames", defaults.host.render_every_n_frames},
+                   }},
+                  {"properties",
+                   OrderedJson{
+                       {"headless_render_bypass",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.host.headless_render_bypass},
+                            {"title", "Headless Render Bypass"},
+                            {"description",
+                             "Skip Minecraft draw calls on the game render thread in host profile while keeping presents and ANR heartbeats alive."},
+                        }},
+                       {"blackout_clear",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.host.blackout_clear},
+                            {"title", "AMOLED Blackout Clear"},
+                            {"description",
+                             "Clear color buffer to pure #000000 black when bypassing draw calls in host profile."},
+                        }},
+                       {"max_present_fps",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.host.max_present_fps},
+                            {"title", "Max Present FPS"},
+                            {"description",
+                             "ANR-safe present cadence in host headless mode (clamped 4-30 FPS)."},
+                            {"minimum", kMinHostMaxPresentFps},
+                            {"maximum", kMaxHostMaxPresentFps},
+                        }},
+                       {"render_every_n_frames",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.host.render_every_n_frames},
+                            {"title", "Render Every N Frames"},
+                            {"description",
+                             "Render 1 live preview frame every N presents for scrcpy inspection (0 = pure blackout)."},
+                            {"minimum", kMinHostRenderEveryN},
+                            {"maximum", kMaxHostRenderEveryN},
+                        }},
+                   }},
+              }},
+             {"telemetry",
+              OrderedJson{
+                  {"type", "object"},
+                  {"title", "Frame Telemetry"},
+                  {"description",
+                   "Rolling frametime statistics, active backend reporting, and periodic snapshot export."},
+                  {"default",
+                   OrderedJson{
+                       {"enabled", defaults.telemetry.enabled},
+                       {"snapshot_interval_seconds", defaults.telemetry.snapshot_interval_seconds},
+                       {"log_summary_interval_seconds",
+                        defaults.telemetry.log_summary_interval_seconds},
+                   }},
+                  {"properties",
+                   OrderedJson{
+                       {"enabled",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.telemetry.enabled},
+                            {"title", "Telemetry Enabled"},
+                            {"description",
+                             "Enable periodic telemetry_snapshot.json writes and logcat FPS summaries."},
+                        }},
+                       {"snapshot_interval_seconds",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.telemetry.snapshot_interval_seconds},
+                            {"title", "Snapshot Interval (s)"},
+                            {"description",
+                             "Seconds between atomic data/telemetry_snapshot.json writes."},
+                            {"minimum", kMinTelemetrySnapshotIntervalSeconds},
+                            {"maximum", kMaxTelemetrySnapshotIntervalSeconds},
+                        }},
+                       {"log_summary_interval_seconds",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.telemetry.log_summary_interval_seconds},
+                            {"title", "Log Summary Interval (s)"},
+                            {"description",
+                             "Seconds between concise telemetry summary lines in logcat."},
+                            {"minimum", kMinTelemetryLogSummaryIntervalSeconds},
+                            {"maximum", kMaxTelemetryLogSummaryIntervalSeconds},
                         }},
                    }},
               }},
@@ -334,7 +561,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.coexistence.yield_to_sodium_plus},
                             {"title", "Yield to Sodium+"},
                             {"description",
-                             "Yield future OpenGL ES graphics hooks when Sodium+ is detected."},
+                             "Yield OpenGL ES/EGL graphics hooks when Sodium+ is detected."},
                         }},
                        {"yield_to_bedrock_tools",
                         OrderedJson{
@@ -342,7 +569,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.coexistence.yield_to_bedrock_tools},
                             {"title", "Yield to BedrockTools"},
                             {"description",
-                             "Yield future OpenGL ES graphics hooks when BedrockTools is detected."},
+                             "Yield OpenGL ES/EGL graphics hooks when BedrockTools is detected."},
                         }},
                    }},
               }},

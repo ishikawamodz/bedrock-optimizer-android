@@ -1,7 +1,10 @@
 #include "mod/BedrockOptimizerMod.hpp"
 
+#include "bo/FrameTelemetry.hpp"
 #include "bo/Version.hpp"
+#include "hooks/GraphicsHooks.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <filesystem>
@@ -16,7 +19,10 @@ BedrockOptimizerMod& BedrockOptimizerMod::instance() {
 
 BedrockOptimizerMod::BedrockOptimizerMod() : mSelf(*ll::mod::NativeMod::current()) {}
 
-BedrockOptimizerMod::~BedrockOptimizerMod() { stopBootGraceWorker(); }
+BedrockOptimizerMod::~BedrockOptimizerMod() {
+    stopDiagnosticsWorker();
+    GraphicsHooks::instance().uninstall(getSelf().getLogger());
+}
 
 bool BedrockOptimizerMod::load() {
     try {
@@ -50,7 +56,24 @@ bool BedrockOptimizerMod::load() {
         for (const auto& warning : warnings) {
             logger.warn("Config normalization: {}", warning);
         }
-        if (!warnings.empty()) {
+        bool configNeedsSave = !warnings.empty();
+
+        mSafeMode.emplace(self.getDataDir() / "safe_mode_state.json");
+
+        // Non-root one-shot Safe Mode strike reset BEFORE onLoadBegin().
+        if (mConfig.safe_mode.reset_strikes_now) {
+            if (mSafeMode->resetStrikesManually(kModVersion)) {
+                logger.info("Manual Safe Mode reset triggered via safe_mode.reset_strikes_now; "
+                            "boot strikes cleared to 0");
+            } else {
+                logger.warn("Manual Safe Mode reset triggered via safe_mode.reset_strikes_now, "
+                            "but failed to persist safe_mode_state.json");
+            }
+            mConfig.safe_mode.reset_strikes_now = false;
+            configNeedsSave = true;
+        }
+
+        if (configNeedsSave) {
             mConfigFile->value() = mConfig;
             if (!mConfigFile->save()) {
                 logger.warn("Failed to persist normalized config to {}",
@@ -63,7 +86,6 @@ bool BedrockOptimizerMod::load() {
                         mConfigFile->schemaPath().string());
         }
 
-        mSafeMode.emplace(self.getDataDir() / "safe_mode_state.json");
         if (mConfig.enabled) {
             mSafeModeDecision = mSafeMode->onLoadBegin(
                 kModVersion, mConfig.safe_mode.max_boot_strikes, mConfig.safe_mode.force_safe_mode);
@@ -81,13 +103,14 @@ bool BedrockOptimizerMod::load() {
             logger.info("Safe Mode state note: {}", mSafeModeDecision.diagnostic_note);
         }
 
-        logger.info("Loaded {} v{} (id={}, enabled={}, profile={}, safe_mode={}, reason={}, "
-                    "strikes={}/{})",
+        const std::string_view effectiveProfile = resolveEffectiveProfile(mConfig.profile);
+        logger.info("Loaded {} v{} (id={}, enabled={}, profile={} [effective={}], safe_mode={}, "
+                    "reason={}, strikes={}/{})",
                     kModName, kModVersion, self.getId(), mConfig.enabled ? "true" : "false",
-                    mConfig.profile, mSafeModeDecision.active ? "ACTIVE" : "inactive",
+                    mConfig.profile, effectiveProfile,
+                    mSafeModeDecision.active ? "ACTIVE" : "inactive",
                     toString(mSafeModeDecision.reason), mSafeModeDecision.strikes,
                     mConfig.safe_mode.max_boot_strikes);
-        logger.info("Milestone L0 foundation active: zero-hook read-only diagnostics mode");
 
         mLoaded.store(true, std::memory_order_release);
         return true;
@@ -111,54 +134,77 @@ bool BedrockOptimizerMod::enable() {
             return false;
         }
 
-        stopBootGraceWorker();
+        stopDiagnosticsWorker();
+        GraphicsHooks::instance().uninstall(logger);
 
         if (!mConfig.enabled) {
-            logger.info("{} is disabled via config.json; skipping startup probes", kModName);
+            logger.info("{} is disabled via config.json; skipping hooks and diagnostics", kModName);
             mEnabled.store(false, std::memory_order_release);
             return true;
         }
 
         if (mSafeModeActive.load(std::memory_order_acquire)) {
-            logger.warn("Safe Mode ACTIVE (reason={}, strikes={}); skipping runtime probes and "
+            logger.warn("Safe Mode ACTIVE (reason={}, strikes={}); skipping Layer 1 hooks and "
                         "workers",
                         toString(mSafeModeDecision.reason), mSafeModeDecision.strikes);
             mEnabled.store(false, std::memory_order_release);
             return true;
         }
 
-        // Immediate read-only /proc/self/maps diagnostic probe at mod enable time.
+        // Immediate read-only /proc/self/maps diagnostic & coexistence check before hooking.
         const auto initialProbe = probeCurrentProcessMaps(mConfig.coexistence);
         logProbeResult(initialProbe, mConfig, "initial");
 
-        // Snapshot immutable values for the joinable boot-grace worker so it never
-        // needs mLifecycleMutex and cannot race with disable()/unload().
+        // Install Layer 1 Vulkan / EGL-GLES hooks (strictly respecting coexistence yield).
+        const auto installSummary =
+            GraphicsHooks::instance().install(mConfig, initialProbe, logger);
+        const std::string_view effectiveProfile = resolveEffectiveProfile(mConfig.profile);
+        logger.info("Layer 1 hooks initialized: profile={} headless={} vulkan={} gles={} "
+                    "gles_yielded={} hooks={}",
+                    effectiveProfile,
+                    (effectiveProfile == "host" && mConfig.host.headless_render_bypass) ? "on"
+                                                                                        : "off",
+                    installSummary.vulkan_hooks_active ? "on" : "off",
+                    installSummary.gles_hooks_active ? "on" : "off",
+                    installSummary.gles_hooks_yielded ? "true" : "false",
+                    installSummary.installed_hook_count);
+        if (!installSummary.note.empty()) {
+            logger.info("Layer 1 hook note: {}", installSummary.note);
+        }
+
+        // Snapshot immutable values for the unified joinable boot-grace + telemetry worker.
         const OptimizerConfig configSnapshot = mConfig;
-        const std::filesystem::path reportPath = self.getDataDir() / "probe_report.json";
+        const std::filesystem::path probeReportPath = self.getDataDir() / "probe_report.json";
+        const std::filesystem::path telemetryPath = self.getDataDir() / "telemetry_snapshot.json";
         const int graceSeconds = configSnapshot.safe_mode.boot_grace_seconds;
 
         {
-            std::lock_guard<std::mutex> graceLock(mBootGraceMutex);
+            std::lock_guard<std::mutex> workerLock(mWorkerMutex);
             mStopRequested = false;
         }
 
-        mBootGraceThread = std::thread([this, configSnapshot, reportPath, graceSeconds]() {
+        mWorkerThread = std::thread([this, configSnapshot, probeReportPath, telemetryPath,
+                                     graceSeconds]() {
             try {
-                std::unique_lock<std::mutex> graceLock(mBootGraceMutex);
-                const bool stoppedEarly = mBootGraceCv.wait_for(
-                    graceLock, std::chrono::seconds(graceSeconds),
-                    [this]() { return mStopRequested; });
-                if (stoppedEarly) {
-                    return;
+                auto& workerLogger = getSelf().getLogger();
+
+                // Phase 1: Boot-grace window (CV-cancellable).
+                {
+                    std::unique_lock<std::mutex> workerLock(mWorkerMutex);
+                    const bool stoppedEarly = mWorkerCv.wait_for(
+                        workerLock, std::chrono::seconds(graceSeconds),
+                        [this]() { return mStopRequested; });
+                    if (stoppedEarly) {
+                        return;
+                    }
                 }
-                graceLock.unlock();
 
                 if (mSafeMode.has_value()) {
                     if (mSafeMode->onBootGraceElapsed()) {
-                        getSelf().getLogger().info(
-                            "Boot grace elapsed ({}s); boot strikes reset to 0", graceSeconds);
+                        workerLogger.info("Boot grace elapsed ({}s); boot strikes reset to 0",
+                                          graceSeconds);
                     } else {
-                        getSelf().getLogger().warn(
+                        workerLogger.warn(
                             "Boot grace elapsed ({}s) but failed to persist safe_mode_state.json",
                             graceSeconds);
                     }
@@ -168,19 +214,87 @@ bool BedrockOptimizerMod::enable() {
                 logProbeResult(postGraceProbe, configSnapshot, "post_grace");
 
                 if (configSnapshot.diagnostics.dump_probe_report) {
-                    if (writeProbeReportAtomically(reportPath, postGraceProbe, "post_grace",
+                    if (writeProbeReportAtomically(probeReportPath, postGraceProbe, "post_grace",
                                                    kModVersion, configSnapshot.profile)) {
-                        getSelf().getLogger().info("Wrote probe report to {}", reportPath.string());
+                        workerLogger.info("Wrote probe report to {}", probeReportPath.string());
                     } else {
-                        getSelf().getLogger().warn("Failed to write probe report to {}",
-                                                   reportPath.string());
+                        workerLogger.warn("Failed to write probe report to {}",
+                                          probeReportPath.string());
+                    }
+                }
+
+                // One-time idempotent late-attach if RenderDragon loaded graphics libs lazily.
+                auto& hooks = GraphicsHooks::instance();
+                const bool needsLateAttach =
+                    !hooks.hasAnyBackendHooks() ||
+                    (postGraceProbe.has_vulkan && !hooks.isVulkanActive());
+                if (needsLateAttach) {
+                    const auto lateSummary =
+                        hooks.tryLateAttach(configSnapshot, postGraceProbe, workerLogger);
+                    workerLogger.info(
+                        "Post-grace late-attach result: vulkan={} gles={} gles_yielded={} hooks={}",
+                        lateSummary.vulkan_hooks_active ? "on" : "off",
+                        lateSummary.gles_hooks_active ? "on" : "off",
+                        lateSummary.gles_hooks_yielded ? "true" : "false",
+                        lateSummary.installed_hook_count);
+                }
+
+                if (!configSnapshot.telemetry.enabled) {
+                    return;
+                }
+
+                // Write an initial telemetry snapshot right after boot grace.
+                const auto initialSnap = hooks.telemetrySnapshot();
+                if (!writeTelemetrySnapshotAtomically(telemetryPath, initialSnap, kModVersion)) {
+                    workerLogger.warn("Failed to write initial telemetry snapshot to {}",
+                                      telemetryPath.string());
+                }
+
+                // Phase 2: Unified CV-cancellable periodic telemetry snapshot & logcat loop.
+                const auto snapshotPeriod =
+                    std::chrono::seconds(configSnapshot.telemetry.snapshot_interval_seconds);
+                const auto logPeriod =
+                    std::chrono::seconds(configSnapshot.telemetry.log_summary_interval_seconds);
+
+                auto now = std::chrono::steady_clock::now();
+                auto nextSnapshotTime = now + snapshotPeriod;
+                auto nextLogTime = now + logPeriod;
+
+                while (true) {
+                    const auto nextWake = std::min(nextSnapshotTime, nextLogTime);
+                    {
+                        std::unique_lock<std::mutex> workerLock(mWorkerMutex);
+                        if (mWorkerCv.wait_until(workerLock, nextWake,
+                                                 [this]() { return mStopRequested; })) {
+                            return;
+                        }
+                    }
+
+                    now = std::chrono::steady_clock::now();
+                    const bool dueSnapshot = now >= nextSnapshotTime;
+                    const bool dueLog = now >= nextLogTime;
+                    if (!dueSnapshot && !dueLog) {
+                        continue;
+                    }
+
+                    const auto snap = hooks.telemetrySnapshot();
+                    if (dueSnapshot) {
+                        if (!writeTelemetrySnapshotAtomically(telemetryPath, snap, kModVersion)) {
+                            workerLogger.warn("Failed to write telemetry snapshot to {}",
+                                              telemetryPath.string());
+                        }
+                        nextSnapshotTime = now + snapshotPeriod;
+                    }
+                    if (dueLog) {
+                        workerLogger.info("Telemetry: {}", formatTelemetrySummary(snap));
+                        nextLogTime = now + logPeriod;
                     }
                 }
             } catch (const std::exception& ex) {
-                getSelf().getLogger().error("Unhandled exception in boot-grace worker: {}",
+                getSelf().getLogger().error("Unhandled exception in diagnostics worker: {}",
                                             ex.what());
             } catch (...) {
-                getSelf().getLogger().error("Unknown exception in boot-grace worker");
+                getSelf().getLogger().error("Unknown exception in diagnostics worker");
             }
         });
 
@@ -198,17 +312,31 @@ bool BedrockOptimizerMod::enable() {
 bool BedrockOptimizerMod::disable() {
     try {
         std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-        stopBootGraceWorker();
+        auto& self = getSelf();
+        auto& logger = self.getLogger();
+
+        stopDiagnosticsWorker();
 
         const bool wasEnabled = mEnabled.exchange(false, std::memory_order_acq_rel);
-        if (wasEnabled && mSafeMode.has_value()) {
-            const bool wasSafeMode = mSafeModeActive.load(std::memory_order_acquire);
-            if (!mSafeMode->onCleanShutdown(wasSafeMode)) {
-                getSelf().getLogger().warn("Failed to persist clean shutdown state");
+        if (wasEnabled && mConfig.telemetry.enabled) {
+            const auto finalSnap = GraphicsHooks::instance().telemetrySnapshot();
+            const auto telemetryPath = self.getDataDir() / "telemetry_snapshot.json";
+            if (!writeTelemetrySnapshotAtomically(telemetryPath, finalSnap, kModVersion)) {
+                logger.warn("Failed to write final telemetry snapshot to {}",
+                            telemetryPath.string());
             }
         }
 
-        getSelf().getLogger().info("Disabled {} cleanly", kModName);
+        GraphicsHooks::instance().uninstall(logger);
+
+        if (wasEnabled && mSafeMode.has_value()) {
+            const bool wasSafeMode = mSafeModeActive.load(std::memory_order_acquire);
+            if (!mSafeMode->onCleanShutdown(wasSafeMode)) {
+                logger.warn("Failed to persist clean shutdown state");
+            }
+        }
+
+        logger.info("Disabled {} cleanly", kModName);
         return true;
     } catch (const std::exception& ex) {
         getSelf().getLogger().error("Unhandled exception in disable(): {}", ex.what());
@@ -222,7 +350,10 @@ bool BedrockOptimizerMod::disable() {
 bool BedrockOptimizerMod::unload() {
     try {
         std::lock_guard<std::mutex> lifecycleLock(mLifecycleMutex);
-        stopBootGraceWorker();
+        auto& logger = getSelf().getLogger();
+
+        stopDiagnosticsWorker();
+        GraphicsHooks::instance().uninstall(logger);
 
         mEnabled.store(false, std::memory_order_release);
         mLoaded.store(false, std::memory_order_release);
@@ -230,7 +361,7 @@ bool BedrockOptimizerMod::unload() {
         mSafeMode.reset();
         mConfigFile.reset();
 
-        getSelf().getLogger().info("Unloaded {} cleanly", kModName);
+        logger.info("Unloaded {} cleanly", kModName);
         return true;
     } catch (const std::exception& ex) {
         getSelf().getLogger().error("Unhandled exception in unload(): {}", ex.what());
@@ -261,15 +392,15 @@ void BedrockOptimizerMod::logProbeResult(const MapsProbeResult& result,
     }
 }
 
-void BedrockOptimizerMod::stopBootGraceWorker() noexcept {
+void BedrockOptimizerMod::stopDiagnosticsWorker() noexcept {
     try {
         {
-            std::lock_guard<std::mutex> graceLock(mBootGraceMutex);
+            std::lock_guard<std::mutex> workerLock(mWorkerMutex);
             mStopRequested = true;
         }
-        mBootGraceCv.notify_all();
-        if (mBootGraceThread.joinable()) {
-            mBootGraceThread.join();
+        mWorkerCv.notify_all();
+        if (mWorkerThread.joinable()) {
+            mWorkerThread.join();
         }
     } catch (...) {
     }

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(bedrock_optimizer VERSION 0.1.0 LANGUAGES CXX)
+project(bedrock_optimizer VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,9 @@ add_library(bedrock_optimizer_core STATIC
     core/src/Config.cpp
     core/src/SafeMode.cpp
     core/src/MapsProbe.cpp
+    core/src/FrameTelemetry.cpp
+    core/src/FramePacer.cpp
+    core/src/HeadlessPolicy.cpp
 )
 
 target_include_directories(bedrock_optimizer_core
@@ -109,6 +112,9 @@ if(BO_BUILD_HOST_TESTS)
     bo_add_unit_test(test_config tests/test_config.cpp)
     bo_add_unit_test(test_safe_mode tests/test_safe_mode.cpp)
     bo_add_unit_test(test_maps_probe tests/test_maps_probe.cpp)
+    bo_add_unit_test(test_frame_telemetry tests/test_frame_telemetry.cpp)
+    bo_add_unit_test(test_frame_pacer tests/test_frame_pacer.cpp)
+    bo_add_unit_test(test_headless_policy tests/test_headless_policy.cpp)
 endif()
 
 if(BO_BUILD_ANDROID_MOD)
@@ -183,6 +189,7 @@ if(BO_BUILD_ANDROID_MOD)
 
     add_library(${MOD_LIBRARY_NAME} SHARED
         src/main.cpp
+        src/hooks/GraphicsHooks.cpp
         src/mod/BedrockOptimizerMod.cpp
     )
 

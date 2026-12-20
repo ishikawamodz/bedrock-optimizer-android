@@ -1,31 +1,38 @@
 # PROGRESS.md — Bedrock Optimizer Android
 
-## Current Status: Milestone L0 (`v0.1.0` Foundation) — Complete
+## Current Status: Milestone L1 (`v0.2.0` — Layer 1 Graphics Hooks, Frame Telemetry, Hybrid Pacer & Host Headless Bypass) — Complete
 
-### Verified Upstream Pin
+### Verified Upstream Pin & Hook API
 - **`LiteLDev/preloader-android`**: Tag `0.2.3`, commit `92a5b2d49724ff76e66378b7b753373054fd7301`
+  - Verified public hook header: `<pl/memory/Hook.hpp>`
+  - Verified symbols: `pl::memory::hook(FuncPtr target, FuncPtr detour, FuncPtr* originalFunc, HookPriority priority = HookPriority::Normal)` (returns `0` on success), `pl::memory::unhook(FuncPtr target, FuncPtr detour)`, and RAII `pl::memory::HookHandle`
 - **Source Tarball SHA256**: `1794d67defd98c583e09ea738af1476082a3a4d76cc9e85c5eab3843e3a88f7f`
-- **`LiteLDev/LeviLauncher-Android` `v1.7.8`**: Submodule `app/src/main/cpp/preloader` verified at `cc08b40a31471d3e2dedb267f5f17b28da2b0604`
-- **Android NDK**: `28.2.13676358`, ABI `arm64-v8a`, Platform `android-28`, STL `c++_shared`
+- **`LiteLDev/LeviLauncher-Android` `v1.7.8`**: Submodule `app/src/main/cpp/preloader` verified at `cc08b40a31471d3e2dedb267f5f17b28da2b0604` (100% ABI parity confirmed)
+- **Android NDK**: `28.2.13676358`, ABI `arm64-v8a`, Platform `android-28`, STL `c++_shared`, 16 KB `PT_LOAD` alignment (`0x4000`)
 
-### Milestone L0 Deliverables
-- [x] Portable C++20 static core library (`bedrock_optimizer_core`) with zero Android NDK / preloader dependencies:
-  - `Version.hpp` single source of truth (`bedrock_optimizer`, `0.1.0`, config schema v1)
-  - `Config.{hpp,cpp}` typed `OptimizerConfig` aggregate, validation/clamping, JSON serialization, and JSON Schema generator
-  - `SafeMode.{hpp,cpp}` deterministic 2-strike boot-grace state machine with atomic sibling-rename persistence
-  - `MapsProbe.{hpp,cpp}` read-only `/proc/self/maps` parser, Vulkan/GLES backend inference, Sodium+/BedrockTools coexistence plan, and atomic `probe_report.json` writer
-- [x] Native Android mod entry (`src/`) registered with `PL_REGISTER_MOD`, using `pl::config::ConfigFile<bo::OptimizerConfig>`, exception-safe lifecycle methods, and joinable `std::condition_variable`-cancellable boot-grace worker
-- [x] Host `config_generator` CLI emitting canonical `config.json` and `config.schema.json`
-- [x] Host CTest unit suite (`test_config`, `test_safe_mode`, `test_maps_probe`) compiled with `-Wall -Wextra -Wpedantic -Werror`
-- [x] POSIX packaging pipeline (`scripts/package.sh`) producing `dist/bedrock_optimizer-0.1.0-arm64-v8a.levipack` and `dist/SHA256SUMS.txt` with automated `AArch64` ELF and zero-hook symbol checks
-- [x] GitHub Actions CI (`.github/workflows/ci.yml`) covering host tests and Android `arm64-v8a` packaging
-- [x] Zero runtime hooks in L0 (strictly read-only diagnostics foundation)
+### Milestone L1 (`v0.2.0`) Deliverables
+- [x] **Portable Core Extensions (`core/` -> `bedrock_optimizer_core`, zero Android/preloader deps)**:
+  - `Version.hpp`: Bumped to `0.2.0`, config schema `v2`.
+  - `Config.{hpp,cpp}`: Added `SafeModeConfig.reset_strikes_now`, `ClientConfig` (`target_fps`, `precise_pacing`), `HostConfig` (`headless_render_bypass`, `blackout_clear`, `max_present_fps`, `render_every_n_frames`), `TelemetryConfig` (`enabled`, `snapshot_interval_seconds`, `log_summary_interval_seconds`), `resolveEffectiveProfile()`, clamping, smooth v1 -> v2 upgrade parsing, and v2 JSON Schema generation.
+  - `SafeMode.{hpp,cpp}`: Added atomic `resetStrikesManually(currentModVersion)` for non-root Safe Mode reset via config.
+  - `FrameTelemetry.{hpp,cpp}`: Thread-safe, zero-allocation 240-sample rolling ring buffer computing `avg_fps`, `one_percent_low_fps`, `avg_frame_ms`, `p95_frame_ms`, `p99_frame_ms`, `max_frame_ms`, active backend, render thread name, skipped draw count, preview frame count, and atomic `data/telemetry_snapshot.json` export.
+  - `FramePacer.{hpp,cpp}`: Drift-free frame pacer with stall reset (`> 2 * frame_interval`), sub-ms spin finish option, and hard `250 ms` single-frame wait safety ceiling.
+  - `HeadlessPolicy.{hpp,cpp}`: Deterministic thread filter rejecting Android main UI (`tid == pid`) and HWUI (`"RenderThread"`) plus host draw-bypass, `#000000` blackout, and periodic `scrcpy` preview frame policy.
+- [x] **Native Layer 1 Dynamic Graphics Hook Engine (`src/hooks/GraphicsHooks.{hpp,cpp}`)**:
+  - Strictly Layer 1 graphics entrypoints resolved dynamically via `dlopen(..., RTLD_NOLOAD | RTLD_LAZY)` + `dlsym` — zero `DT_NEEDED` linkage against `libEGL.so`, `libGLESv2.so`, `libGLESv3.so`, `libvulkan.so`, or `libminecraftpe.so`, and zero `libminecraftpe.so` hooks/offsets.
+  - **Vulkan Hooks**: `vkGetDeviceProcAddr`, `vkGetInstanceProcAddr`, and exported `vkQueuePresentKHR` (with `thread_local` anti-double-count guard); wraps `vkQueuePresentKHR`, `vkCmdDraw*`, `vkCreateRenderPass*`, `vkDestroyRenderPass`, and `vkCmdBeginRenderPass*`. Tracks `VkRenderPass -> hasColorAttachment` and enforces `VK_SUBPASS_CONTENTS_INLINE` so `vkCmdClearAttachments` never touches depth-only, secondary-command-buffer, or untracked render passes.
+  - **OpenGL ES / EGL Hooks**: Respects `coexistence.yield_gles_hooks` (e.g., `libbedrock_sodium.so`) by installing zero EGL/GLES hooks when yielding. Otherwise attaches `eglSwapBuffers` and deduplicated `glDraw*` across `libGLESv2.so`/`libGLESv3.so`, with full 4-state GL save/restore (`GL_DRAW_FRAMEBUFFER_BINDING`, `GL_COLOR_CLEAR_VALUE`, `GL_COLOR_WRITEMASK`, `GL_SCISSOR_TEST`) for FBO 0 `#000000` blackout clear.
+  - **ANR-Safe Pacing & Clean Teardown**: Interruptible CV waits sliced `<= 20 ms` (hard-capped `<= 250 ms`), instant pass-through flip + bounded in-flight drain + `pl::memory::HookHandle` unhook on `uninstall()`.
+- [x] **Mod Lifecycle & Unified Worker (`src/mod/`)**:
+  - `ConfigSchema.hpp`: Full v2 `pl::config::Schema<T>` metadata specializations verified with `static_assert(pl::config::TypedConfig<bo::OptimizerConfig>)`.
+  - `BedrockOptimizerMod.{hpp,cpp}`: One-shot `safe_mode.reset_strikes_now` handling in `load()`, initial probe + Layer 1 hook installation in `enable()`, single unified joinable CV-cancellable worker handling boot grace, `probe_report.json`, idempotent post-grace late-attach, periodic `telemetry_snapshot.json` writes, and periodic `logcat` telemetry summaries.
+- [x] **Host Unit Tests (6/6 passing) & L1 Packaging Verification**:
+  - `test_config`, `test_safe_mode`, `test_maps_probe`, `test_frame_telemetry`, `test_frame_pacer`, `test_headless_policy` all compiled with `-Wall -Wextra -Wpedantic -Werror`.
+  - `scripts/package.sh` parses `MOD_VERSION` dynamically from `CMakeLists.txt`, verifies `AArch64`, 16 KB `PT_LOAD` alignment on every segment, `PLGetModRegistration` export, zero graphics/game `DT_NEEDED`, `.levipack` archive layout, and `SHA256SUMS.txt`.
 
-### CI & Upstream ABI Parity Verification
-- **PR #1 CI Root Cause (`run 50639553971`)**: `android-actions/setup-android@v3` executed `sdkmanager tools`, which failed with `Warning: Failed to find package 'tools'` (exit code `1`) because Google removed the deprecated `tools` SDK package. Additionally, piping `yes | sdkmanager ...` under GitHub Actions' default `bash -eo pipefail` risks `SIGPIPE` (`141`), and `ubuntu-latest` pre-sets `ANDROID_NDK_HOME` to a different NDK version.
-- **CI Fix (`.github/workflows/ci.yml`)**: Removed `android-actions/setup-android@v3`, located the runner's preinstalled `sdkmanager` under `${ANDROID_HOME}/cmdline-tools`, installed `platforms;android-28` and `ndk;28.2.13676358` with `SIGPIPE`-safe `{ yes || true; } | "${SDKMANAGER}" ...` (preserving real `sdkmanager` exit codes), and explicitly exported `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and `ANDROID_NDK_HOME=${SDK_ROOT}/ndk/28.2.13676358` to `${GITHUB_ENV}`.
-- **`preloader-android` ABI Parity Audit (`0.2.3` `92a5b2d4` vs `LeviLauncher-Android v1.7.8` submodule `cc08b40a`)**: Verified that `92a5b2d4` (`0.2.3`) is the direct ancestor (`merge-base`) of `cc08b40a` (15 commits ahead). Only 4 headers under `include/pl/` changed (`Input.hpp`, `ModMenu.hpp`, new `ModMenuConfig.hpp`, new `Platform.hpp`), all strictly additive UI/platform helpers unused by `bedrock_optimizer`. Zero changes to `PLGetModRegistration`, `ll::mod::NativeMod`, `pl::log::Logger`, or `pl::config`. **Result**: 100% ABI parity confirmed; `0.2.3` pin retained.
+### Milestone L0 (`v0.1.0`) Deliverables (Completed & Merged in PR #1)
+- [x] Zero-hook native ARM64 foundation, portable C++20 core, typed config/schema v1, 2-strike boot-grace Safe Mode, read-only `/proc/self/maps` probe, POSIX `.levipack` packaging, and GitHub Actions CI.
 
 ### Upcoming Roadmap
-- **Phase A (M1–M2)**: Device telemetry validation across Vulkan (e.g. Dimensity 9500s) and OpenGL ES (e.g. Helio G99) devices, frame-time / GC / allocation telemetry, and coexistence-aware hook scaffolding.
-- **Phase B (M3+)**: Measured, toggleable, version-safe performance optimizations for singleplayer and private SMP worlds, guarded by Safe Mode and automated regression benchmarks.
+- **Milestone L2 (`v0.3.0`)**: Version-safe engine diagnostics & targeted CPU/tick/allocation telemetry across Vulkan and OpenGL ES devices, guarded by Safe Mode and coexistence rules.
+- **Milestone L3+**: Independently toggleable, benchmark-verified singleplayer and private-SMP optimizations.

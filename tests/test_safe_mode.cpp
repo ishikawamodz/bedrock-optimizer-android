@@ -240,6 +240,38 @@ void testConcurrentAndIdempotentShutdown() {
     BO_EXPECT(ctrl.currentState().last_clean_boot);
 }
 
+void testManualStrikeResetClearsTrippedSafeMode() {
+    ScopedTempDir dir("manual_reset");
+    const auto stateFile = dir.path() / "safe_mode_state.json";
+
+    // Trip Safe Mode on v0.2.0
+    {
+        bo::SafeModeController ctrl(stateFile);
+        (void)ctrl.onLoadBegin("0.2.0", 2, false);
+        (void)ctrl.onLoadBegin("0.2.0", 2, false);
+        const auto tripped = ctrl.onLoadBegin("0.2.0", 2, false);
+        BO_EXPECT(tripped.active);
+        BO_EXPECT(tripped.strikes == 2);
+        BO_EXPECT(tripped.reason == bo::SafeModeReason::BootStrikeLimitReached);
+        BO_EXPECT(ctrl.currentState().safe_mode_triggered);
+    }
+
+    // Trigger non-root manual reset BEFORE onLoadBegin(), then boot normally.
+    {
+        bo::SafeModeController ctrl(stateFile);
+        BO_EXPECT(ctrl.resetStrikesManually("0.2.0"));
+        BO_EXPECT(ctrl.currentState().mod_version == "0.2.0");
+        BO_EXPECT(ctrl.currentState().boot_strikes == 0);
+        BO_EXPECT(ctrl.currentState().last_clean_boot);
+        BO_EXPECT(!ctrl.currentState().safe_mode_triggered);
+
+        const auto recovered = ctrl.onLoadBegin("0.2.0", 2, false);
+        BO_EXPECT(!recovered.active);
+        BO_EXPECT(recovered.strikes == 1);
+        BO_EXPECT(recovered.reason == bo::SafeModeReason::NormalBoot);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -251,6 +283,7 @@ int main() {
     testCorruptAndTruncatedStateRecovery();
     testAtomicRenameLeavesNoTempFiles();
     testConcurrentAndIdempotentShutdown();
+    testManualStrikeResetClearsTrippedSafeMode();
 
     if (gFailures > 0) {
         std::cerr << "test_safe_mode failed with " << gFailures << " error(s)\n";

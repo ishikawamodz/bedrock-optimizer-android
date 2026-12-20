@@ -225,6 +225,15 @@ bool SafeModeController::onCleanShutdown(bool wasInSafeMode) {
     return persistLocked();
 }
 
+bool SafeModeController::resetStrikesManually(std::string_view currentModVersion) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mState.mod_version = std::string(currentModVersion);
+    mState.boot_strikes = 0;
+    mState.last_clean_boot = true;
+    mState.safe_mode_triggered = false;
+    return persistLocked();
+}
+
 SafeModeState SafeModeController::currentState() const {
     std::lock_guard<std::mutex> lock(mMutex);
     return mState;

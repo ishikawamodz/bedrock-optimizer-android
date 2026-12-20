@@ -46,6 +46,8 @@ class SafeModeController {
 
     bool onCleanShutdown(bool wasInSafeMode);
 
+    bool resetStrikesManually(std::string_view currentModVersion);
+
     [[nodiscard]] SafeModeState currentState() const;
 
     [[nodiscard]] const std::filesystem::path& stateFilePath() const noexcept {
