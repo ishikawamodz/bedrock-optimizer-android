@@ -1,0 +1,19 @@
+Bedrock Optimizer Android
+Copyright 2026 ishikawamodz
+
+This product is licensed under the Apache License, Version 2.0.
+All original source code in this repository is written clean-room under Apache-2.0.
+
+Upstream SDK, Platform & Reference Attributions:
+- LiteLDev/preloader-android (pinned tag 0.2.3, public include/pl/ SDK headers and runtime library)
+  https://github.com/LiteLDev/preloader-android
+- LiteLDev/LeviLauncher-Android (v1.7.8 manifest and .levipack packaging specification reference)
+  https://github.com/LiteLDev/LeviLauncher-Android
+- QYCottage/levilauncher-android-mod-template (CMake FetchContent and packaging layout reference)
+  https://github.com/QYCottage/levilauncher-android-mod-template
+
+Third-Party Open-Source Libraries Fetched at Build Time:
+- nlohmann/json (v3.11.3) — MIT License — https://github.com/nlohmann/json
+- Boost.PFR (boost-1.88.0) — Boost Software License 1.0 — https://github.com/boostorg/pfr
+- Neargye/magic_enum (v0.9.7) — MIT License — https://github.com/Neargye/magic_enum
+- fmtlib/fmt (11.2.0) — MIT License — https://github.com/fmtlib/fmt
