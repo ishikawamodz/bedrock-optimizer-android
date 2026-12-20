@@ -31,9 +31,12 @@ struct TelemetrySnapshot {
     std::string render_thread_name{};
     std::string effective_profile{"client"};
     bool headless_active = false;
+    int headless_delay_remaining_seconds = 0;
     bool gles_hooks_yielded = false;
     bool vulkan_hooks_active = false;
     bool gles_hooks_active = false;
+    bool egl_swap_hook_active = false;
+    bool gles_draw_hooks_active = false;
 };
 
 class FrameTelemetry {
@@ -44,9 +47,12 @@ class FrameTelemetry {
                            bool headlessActive,
                            bool glesHooksYielded,
                            bool vulkanHooksActive,
-                           bool glesHooksActive);
+                           bool eglSwapHookActive,
+                           bool glesDrawHooksActive,
+                           int headlessDelayRemainingSeconds = 0);
 
     void setHeadlessActive(bool active) noexcept;
+    void setHeadlessState(bool active, int delayRemainingSeconds) noexcept;
 
     // Zero per-frame heap allocations; safe to call from the active render thread.
     void recordPresent(int64_t monotonicNowNs,
@@ -70,6 +76,7 @@ class FrameTelemetry {
     std::atomic<uint64_t> mPreviewFramesRendered{0};
     std::atomic<int64_t> mTotalPacedWaitNs{0};
     std::atomic<bool> mHeadlessActive{false};
+    std::atomic<int> mHeadlessDelayRemainingSeconds{0};
 
     mutable std::mutex mMutex;
     std::array<int64_t, kTelemetryRingCapacity> mFrameDeltasNs{};
@@ -83,7 +90,8 @@ class FrameTelemetry {
     std::array<char, kMaxProfileLen + 1> mEffectiveProfile{'c', 'l', 'i', 'e', 'n', 't', '\0'};
     bool mGlesHooksYielded = false;
     bool mVulkanHooksActive = false;
-    bool mGlesHooksActive = false;
+    bool mEglSwapHookActive = false;
+    bool mGlesDrawHooksActive = false;
 };
 
 [[nodiscard]] std::string formatTelemetrySummary(const TelemetrySnapshot& snapshot);

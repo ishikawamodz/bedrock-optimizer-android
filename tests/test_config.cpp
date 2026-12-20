@@ -23,7 +23,7 @@ void expect(bool condition, const char* expr, int line) {
 void testDefaults() {
     const bo::OptimizerConfig cfg{};
     BO_EXPECT(cfg.version == bo::kConfigSchemaVersion);
-    BO_EXPECT(cfg.version == 2);
+    BO_EXPECT(cfg.version == 3);
     BO_EXPECT(cfg.enabled == true);
     BO_EXPECT(cfg.profile == "client");
 
@@ -39,6 +39,7 @@ void testDefaults() {
     BO_EXPECT(cfg.host.blackout_clear == true);
     BO_EXPECT(cfg.host.max_present_fps == 10);
     BO_EXPECT(cfg.host.render_every_n_frames == 0);
+    BO_EXPECT(cfg.host.headless_delay_seconds == 30);
 
     BO_EXPECT(cfg.telemetry.enabled == true);
     BO_EXPECT(cfg.telemetry.snapshot_interval_seconds == 5);
@@ -79,11 +80,12 @@ void testClampingAndNormalization() {
     cfg.client.target_fps = 12;
     cfg.host.max_present_fps = 1;
     cfg.host.render_every_n_frames = -3;
+    cfg.host.headless_delay_seconds = -10;
     cfg.telemetry.snapshot_interval_seconds = 0;
     cfg.telemetry.log_summary_interval_seconds = 2;
 
     auto warnings = bo::validateAndNormalize(cfg);
-    BO_EXPECT(warnings.size() == 9);
+    BO_EXPECT(warnings.size() == 10);
     BO_EXPECT(cfg.version == bo::kConfigSchemaVersion);
     BO_EXPECT(cfg.profile == "client");
     BO_EXPECT(cfg.safe_mode.max_boot_strikes == bo::kMinBootStrikes);
@@ -91,6 +93,7 @@ void testClampingAndNormalization() {
     BO_EXPECT(cfg.client.target_fps == bo::kMinClientTargetFps);
     BO_EXPECT(cfg.host.max_present_fps == bo::kMinHostMaxPresentFps);
     BO_EXPECT(cfg.host.render_every_n_frames == bo::kMinHostRenderEveryN);
+    BO_EXPECT(cfg.host.headless_delay_seconds == bo::kMinHostHeadlessDelaySeconds);
     BO_EXPECT(cfg.telemetry.snapshot_interval_seconds == bo::kMinTelemetrySnapshotIntervalSeconds);
     BO_EXPECT(cfg.telemetry.log_summary_interval_seconds ==
               bo::kMinTelemetryLogSummaryIntervalSeconds);
@@ -100,17 +103,19 @@ void testClampingAndNormalization() {
     cfg.client.target_fps = 240;
     cfg.host.max_present_fps = 120;
     cfg.host.render_every_n_frames = 500;
+    cfg.host.headless_delay_seconds = 900;
     cfg.telemetry.snapshot_interval_seconds = 999;
     cfg.telemetry.log_summary_interval_seconds = 999;
     cfg.profile = "host";
     warnings = bo::validateAndNormalize(cfg);
-    BO_EXPECT(warnings.size() == 7);
+    BO_EXPECT(warnings.size() == 8);
     BO_EXPECT(cfg.profile == "host");
     BO_EXPECT(cfg.safe_mode.max_boot_strikes == bo::kMaxBootStrikes);
     BO_EXPECT(cfg.safe_mode.boot_grace_seconds == bo::kMaxBootGraceSeconds);
     BO_EXPECT(cfg.client.target_fps == bo::kMaxClientTargetFps);
     BO_EXPECT(cfg.host.max_present_fps == bo::kMaxHostMaxPresentFps);
     BO_EXPECT(cfg.host.render_every_n_frames == bo::kMaxHostRenderEveryN);
+    BO_EXPECT(cfg.host.headless_delay_seconds == bo::kMaxHostHeadlessDelaySeconds);
     BO_EXPECT(cfg.telemetry.snapshot_interval_seconds == bo::kMaxTelemetrySnapshotIntervalSeconds);
     BO_EXPECT(cfg.telemetry.log_summary_interval_seconds ==
               bo::kMaxTelemetryLogSummaryIntervalSeconds);
@@ -141,6 +146,7 @@ void testJsonRoundTrip() {
     original.host.blackout_clear = false;
     original.host.max_present_fps = 15;
     original.host.render_every_n_frames = 30;
+    original.host.headless_delay_seconds = 45;
     original.telemetry.enabled = false;
     original.telemetry.snapshot_interval_seconds = 10;
     original.telemetry.log_summary_interval_seconds = 45;
@@ -158,7 +164,7 @@ void testJsonRoundTrip() {
     BO_EXPECT(parsed.config == original);
 }
 
-void testSmoothV1ToV2UpgradeParsing() {
+void testSmoothV1AndV2ToV3UpgradeParsing() {
     constexpr const char* kV1Json = R"({
         "version": 1,
         "enabled": true,
@@ -179,26 +185,73 @@ void testSmoothV1ToV2UpgradeParsing() {
         }
     })";
 
-    const auto parsed = bo::parseConfigJson(kV1Json);
-    BO_EXPECT(parsed.ok);
-    BO_EXPECT(parsed.config.version == 2);
-    BO_EXPECT(parsed.config.enabled == true);
-    BO_EXPECT(parsed.config.profile == "host");
-    BO_EXPECT(parsed.config.safe_mode.max_boot_strikes == 3);
-    BO_EXPECT(parsed.config.safe_mode.boot_grace_seconds == 12);
-    BO_EXPECT(parsed.config.safe_mode.reset_strikes_now == false);
-    BO_EXPECT(parsed.config.client.target_fps == 0);
-    BO_EXPECT(parsed.config.client.precise_pacing == true);
-    BO_EXPECT(parsed.config.host.headless_render_bypass == true);
-    BO_EXPECT(parsed.config.host.blackout_clear == true);
-    BO_EXPECT(parsed.config.host.max_present_fps == 10);
-    BO_EXPECT(parsed.config.host.render_every_n_frames == 0);
-    BO_EXPECT(parsed.config.telemetry.enabled == true);
-    BO_EXPECT(parsed.config.telemetry.snapshot_interval_seconds == 5);
-    BO_EXPECT(parsed.config.telemetry.log_summary_interval_seconds == 15);
-    BO_EXPECT(parsed.config.diagnostics.log_graphics_probe == false);
-    BO_EXPECT(parsed.config.coexistence.yield_to_bedrock_tools == false);
-    BO_EXPECT(parsed.warnings.size() == 1); // version 1 -> 2 normalization warning only
+    const auto parsedV1 = bo::parseConfigJson(kV1Json);
+    BO_EXPECT(parsedV1.ok);
+    BO_EXPECT(parsedV1.config.version == 3);
+    BO_EXPECT(parsedV1.config.enabled == true);
+    BO_EXPECT(parsedV1.config.profile == "host");
+    BO_EXPECT(parsedV1.config.safe_mode.max_boot_strikes == 3);
+    BO_EXPECT(parsedV1.config.safe_mode.boot_grace_seconds == 12);
+    BO_EXPECT(parsedV1.config.safe_mode.reset_strikes_now == false);
+    BO_EXPECT(parsedV1.config.client.target_fps == 0);
+    BO_EXPECT(parsedV1.config.client.precise_pacing == true);
+    BO_EXPECT(parsedV1.config.host.headless_render_bypass == true);
+    BO_EXPECT(parsedV1.config.host.blackout_clear == true);
+    BO_EXPECT(parsedV1.config.host.max_present_fps == 10);
+    BO_EXPECT(parsedV1.config.host.render_every_n_frames == 0);
+    BO_EXPECT(parsedV1.config.host.headless_delay_seconds == 30);
+    BO_EXPECT(parsedV1.config.telemetry.enabled == true);
+    BO_EXPECT(parsedV1.config.telemetry.snapshot_interval_seconds == 5);
+    BO_EXPECT(parsedV1.config.telemetry.log_summary_interval_seconds == 15);
+    BO_EXPECT(parsedV1.config.diagnostics.log_graphics_probe == false);
+    BO_EXPECT(parsedV1.config.coexistence.yield_to_bedrock_tools == false);
+    BO_EXPECT(parsedV1.warnings.size() == 1); // version 1 -> 3 normalization warning only
+
+    constexpr const char* kV2Json = R"({
+        "version": 2,
+        "enabled": true,
+        "profile": "host",
+        "safe_mode": {
+            "max_boot_strikes": 2,
+            "boot_grace_seconds": 10,
+            "force_safe_mode": false,
+            "reset_strikes_now": false
+        },
+        "client": {
+            "target_fps": 60,
+            "precise_pacing": true
+        },
+        "host": {
+            "headless_render_bypass": true,
+            "blackout_clear": true,
+            "max_present_fps": 15,
+            "render_every_n_frames": 15
+        },
+        "telemetry": {
+            "enabled": true,
+            "snapshot_interval_seconds": 5,
+            "log_summary_interval_seconds": 15
+        },
+        "diagnostics": {
+            "log_graphics_probe": true,
+            "log_mod_conflicts": true,
+            "dump_probe_report": true
+        },
+        "coexistence": {
+            "yield_to_sodium_plus": true,
+            "yield_to_bedrock_tools": true
+        }
+    })";
+
+    const auto parsedV2 = bo::parseConfigJson(kV2Json);
+    BO_EXPECT(parsedV2.ok);
+    BO_EXPECT(parsedV2.config.version == 3);
+    BO_EXPECT(parsedV2.config.profile == "host");
+    BO_EXPECT(parsedV2.config.client.target_fps == 60);
+    BO_EXPECT(parsedV2.config.host.max_present_fps == 15);
+    BO_EXPECT(parsedV2.config.host.render_every_n_frames == 15);
+    BO_EXPECT(parsedV2.config.host.headless_delay_seconds == 30);
+    BO_EXPECT(parsedV2.warnings.size() == 1); // version 2 -> 3 normalization warning only
 }
 
 void testMalformedAndLegacyJson() {
@@ -222,13 +275,14 @@ void testMalformedAndLegacyJson() {
         "client": "bad",
         "host": {
             "max_present_fps": 2,
-            "render_every_n_frames": 999
+            "render_every_n_frames": 999,
+            "headless_delay_seconds": 9999
         },
         "telemetry": 123,
         "diagnostics": "bad"
     })");
     BO_EXPECT(legacyAndWrongTypes.ok);
-    BO_EXPECT(legacyAndWrongTypes.config.version == 2);
+    BO_EXPECT(legacyAndWrongTypes.config.version == 3);
     BO_EXPECT(legacyAndWrongTypes.config.enabled == true);
     BO_EXPECT(legacyAndWrongTypes.config.profile == "client");
     BO_EXPECT(legacyAndWrongTypes.config.safe_mode.max_boot_strikes == 1);
@@ -236,8 +290,9 @@ void testMalformedAndLegacyJson() {
     BO_EXPECT(legacyAndWrongTypes.config.safe_mode.reset_strikes_now == false);
     BO_EXPECT(legacyAndWrongTypes.config.host.max_present_fps == 4);
     BO_EXPECT(legacyAndWrongTypes.config.host.render_every_n_frames == 120);
+    BO_EXPECT(legacyAndWrongTypes.config.host.headless_delay_seconds == 300);
     BO_EXPECT(legacyAndWrongTypes.config.diagnostics.log_graphics_probe == true);
-    BO_EXPECT(legacyAndWrongTypes.warnings.size() >= 10);
+    BO_EXPECT(legacyAndWrongTypes.warnings.size() >= 11);
 }
 
 void testSchemaGenerationValidity() {
@@ -252,7 +307,7 @@ void testSchemaGenerationValidity() {
     const auto& props = schema.at("properties");
     BO_EXPECT(props.at("version").at("type") == "integer");
     BO_EXPECT(props.at("version").at("readOnly") == true);
-    BO_EXPECT(props.at("version").at("default") == 2);
+    BO_EXPECT(props.at("version").at("default") == 3);
 
     BO_EXPECT(props.at("enabled").at("type") == "boolean");
     BO_EXPECT(props.at("enabled").at("default") == true);
@@ -286,6 +341,10 @@ void testSchemaGenerationValidity() {
     BO_EXPECT(hostProps.at("render_every_n_frames").at("minimum") == 0);
     BO_EXPECT(hostProps.at("render_every_n_frames").at("maximum") == 120);
     BO_EXPECT(hostProps.at("render_every_n_frames").at("default") == 0);
+    BO_EXPECT(hostProps.at("headless_delay_seconds").at("minimum") == 0);
+    BO_EXPECT(hostProps.at("headless_delay_seconds").at("maximum") == 300);
+    BO_EXPECT(hostProps.at("headless_delay_seconds").at("default") == 30);
+    BO_EXPECT(props.at("host").at("default").at("headless_delay_seconds") == 30);
 
     const auto& telProps = props.at("telemetry").at("properties");
     BO_EXPECT(telProps.at("enabled").at("default") == true);
@@ -304,6 +363,12 @@ void testSchemaGenerationValidity() {
     const auto& coexProps = props.at("coexistence").at("properties");
     BO_EXPECT(coexProps.at("yield_to_sodium_plus").at("default") == true);
     BO_EXPECT(coexProps.at("yield_to_bedrock_tools").at("default") == true);
+    const std::string sodiumDesc = coexProps.at("yield_to_sodium_plus").at("description");
+    const std::string toolsDesc = coexProps.at("yield_to_bedrock_tools").at("description");
+    BO_EXPECT(sodiumDesc.find("glDraw*") != std::string::npos);
+    BO_EXPECT(sodiumDesc.find("eglSwapBuffers") != std::string::npos);
+    BO_EXPECT(toolsDesc.find("glDraw*") != std::string::npos);
+    BO_EXPECT(toolsDesc.find("eglSwapBuffers") != std::string::npos);
 }
 
 } // namespace
@@ -313,7 +378,7 @@ int main() {
     testProfileResolution();
     testClampingAndNormalization();
     testJsonRoundTrip();
-    testSmoothV1ToV2UpgradeParsing();
+    testSmoothV1AndV2ToV3UpgradeParsing();
     testMalformedAndLegacyJson();
     testSchemaGenerationValidity();
 

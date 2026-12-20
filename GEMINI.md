@@ -5,7 +5,7 @@
 - **Repository**: `ishikawamodz/bedrock-optimizer-android`
 - **Mod ID / Library**: `bedrock_optimizer` (`libbedrock_optimizer.so`)
 - **Display Name**: `Bedrock Optimizer`
-- **Current Version**: `0.2.0` (Milestone L1 — Layer 1 Dual Vulkan/GLES Hooks, Frame Telemetry, Hybrid Pacer & Host Headless Bypass; Config Schema `v2`)
+- **Current Version**: `0.2.1` (Milestone L1.1 — Host Startup Menu Delay, Zero-Strobe Preview Policy & Two-Tier `Sodium+`/`BedrockTools` Coexistence; Config Schema `v3`)
 - **License**: Apache-2.0 (100% clean-room; see `LICENSE` and `NOTICE`)
 - **Scope**: Performance-only native Android C++20 mod for Minecraft: Bedrock Edition launched via **LeviLauncher** (`preload-native`). Zero cheats, zero gameplay exploits, zero licensing/MSAL bypasses. Honest singleplayer and private-SMP performance scope.
 
@@ -33,13 +33,13 @@ Audited against upstream repositories before code generation:
 
 ```text
 core/                                # Portable C++20 static library (bedrock_optimizer_core)
-├── include/bo/Version.hpp           # Single source of truth: mod ID, version (0.2.0), schema v2
-├── include/bo/Config.hpp            # Typed OptimizerConfig v2 aggregate, validation, JSON & schema
+├── include/bo/Version.hpp           # Single source of truth: mod ID, version (0.2.1), schema v3
+├── include/bo/Config.hpp            # Typed OptimizerConfig v3 aggregate, validation, JSON & schema
 ├── include/bo/SafeMode.hpp          # 2-strike boot-grace state machine + non-root manual reset
 ├── include/bo/MapsProbe.hpp         # Read-only /proc/self/maps parser, Vulkan/GLES & mod probe
 ├── include/bo/FrameTelemetry.hpp    # Zero-alloc 240-sample rolling FPS/1%low/p95/p99 ring buffer
 ├── include/bo/FramePacer.hpp        # Drift-free frame pacer (<= 250 ms cap, stall reset, spin finish)
-├── include/bo/HeadlessPolicy.hpp    # Main/HWUI thread filter + host bypass/blackout/preview policy
+├── include/bo/HeadlessPolicy.hpp    # Main/HWUI filter + startup menu delay & zero-strobe preview policy
 └── src/*.cpp                        # Zero Android NDK / zero preloader-android dependencies
 src/
 ├── main.cpp                         # PL_REGISTER_MOD registration
@@ -47,7 +47,7 @@ src/
 ├── hooks/
 │   └── GraphicsHooks.*              # Dynamic dlopen(RTLD_NOLOAD)+dlsym Vulkan/EGL/GLES L1 hooks
 └── mod/
-    ├── ConfigSchema.hpp             # pl::config::Schema<T> specializations for v2 OptimizerConfig
+    ├── ConfigSchema.hpp             # pl::config::Schema<T> specializations for v3 OptimizerConfig
     ├── BedrockOptimizerMod.*        # Exception-safe lifecycle + unified joinable CV worker
 tests/                               # Host CTest unit suite (6 tests, -Wall -Wextra -Wpedantic -Werror)
 scripts/package.sh                   # POSIX bash build, ELF/16KB/DT_NEEDED audit, .levipack & SHA256SUMS
@@ -60,9 +60,9 @@ scripts/package.sh                   # POSIX bash build, ELF/16KB/DT_NEEDED audi
 2. **Public SDK Headers Only**: Include only public `<pl/...>` headers from `preloader-android/include`. Never include private `preloader-android/src/` headers or removed legacy mod-menu bridges.
 3. **Pinned Toolchain & ABI**: Android NDK `28.2.13676358`, CMake `3.22+`, Ninja, Android API `28+`, `arm64-v8a` ONLY, `ANDROID_STL=c++_shared`, C++20.
 4. **Layer 1 Graphics Discipline & Zero Direct Graphics Linkage**: Never link `libEGL.so`, `libGLESv2.so`, `libGLESv3.so`, `libvulkan.so`, or `libminecraftpe.so` (`DT_NEEDED`); resolve all graphics symbols dynamically via `dlopen(..., RTLD_NOLOAD | RTLD_LAZY)` + `dlsym`. Zero `libminecraftpe.so` hooks/offsets in L1. Never hook `glViewport`.
-5. **Dual Vulkan/GLES & Companion Mod Coexistence**: Never assume GLES-only (RenderDragon runs Vulkan on modern SoCs like Dimensity 9500s and GLES on devices like Helio G99). When `coexistence.yield_gles_hooks == true` (e.g., `libbedrock_sodium.so`), install ZERO EGL/GLES hooks while permitting Vulkan hooks to attach cleanly.
-6. **ANR-Safe Headless & Thread Isolation Rule**: Never block, sleep, or skip draws on the Android main UI thread (`tid == pid`) or HWUI (`"RenderThread"`). Never call `std::thread::detach()`. Slice pacing waits `<= 20 ms` via CV wait checking stop flag, cap single-frame waits `<= 250 ms`, and join the unified worker idempotently on `disable()` and `unload()`.
-7. **Safe GL & Vulkan Blackout State Discipline**: GLES blackout verifies current context/draw surface and saves/restores `GL_DRAW_FRAMEBUFFER_BINDING`, `GL_COLOR_CLEAR_VALUE`, `GL_COLOR_WRITEMASK`, and `GL_SCISSOR_TEST`. Vulkan blackout tracks `VkRenderPass -> hasColorAttachment` and requires `VK_SUBPASS_CONTENTS_INLINE`, never clearing depth-only, secondary-command-buffer, or untracked render passes.
+5. **Dual Vulkan/GLES & Two-Tier Companion Mod Coexistence**: Never assume GLES-only (RenderDragon runs Vulkan or OpenGL ES depending on device/driver). When `coexistence.yield_gles_hooks == true` (`Sodium+` / `libbedrock_sodium.so` or `BedrockTools` detected), yield ALL `glDraw*` hooks and disable GL blackout state mutation, while keeping `eglSwapBuffers` attached at `pl::memory::HookPriority::Lowest` for read-only FPS / 1% low telemetry and client frame pacing, and permitting Vulkan hooks to attach cleanly.
+6. **ANR-Safe Headless, Menu Delay & Zero-Strobe Rule**: Never block, sleep, or skip draws on the Android main UI thread (`tid == pid`) or HWUI (`"RenderThread"`). Never bypass draws or clear black during the startup menu window (`elapsed_seconds < host.headless_delay_seconds`, default 30s). Never perform `#000000` blackout clears when `host.render_every_n_frames > 0` (pure `#000000` blackout runs only when `render_every_n_frames == 0`). Never call `std::thread::detach()`. Slice pacing waits `<= 20 ms` via CV wait checking stop flag, cap single-frame waits `<= 250 ms`, and join the unified worker idempotently on `disable()` and `unload()`.
+7. **Safe GL & Vulkan Blackout State Discipline**: GLES blackout verifies current context/draw surface, enforces `!mGlesHooksYielded`, and saves/restores `GL_DRAW_FRAMEBUFFER_BINDING`, `GL_COLOR_CLEAR_VALUE`, `GL_COLOR_WRITEMASK`, and `GL_SCISSOR_TEST`. Vulkan blackout tracks `VkRenderPass -> hasColorAttachment` and requires `VK_SUBPASS_CONTENTS_INLINE`, never clearing depth-only, secondary-command-buffer, or untracked render passes.
 8. **2-Strike Boot-Grace Safe Mode & Non-Root Reset**: Increment boot strikes atomically on `load()`, reset to `0` after `boot_grace_seconds` (default 10s) or clean shutdown, auto-reset on `mod_version` upgrade, and support one-shot non-root reset via `safe_mode.reset_strikes_now`.
 9. **ABI Boundary Exception Safety**: `load()`, `enable()`, `disable()`, `unload()`, and every graphics hook detour must catch all exceptions internally and never unwind into `preloader-android` or graphics drivers.
 10. **No Placebo Toggles**: Only ship config options backed by active runtime behavior.

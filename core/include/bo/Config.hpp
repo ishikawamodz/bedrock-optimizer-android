@@ -21,6 +21,8 @@ inline constexpr int kMinHostMaxPresentFps = 4;
 inline constexpr int kMaxHostMaxPresentFps = 30;
 inline constexpr int kMinHostRenderEveryN = 0;
 inline constexpr int kMaxHostRenderEveryN = 120;
+inline constexpr int kMinHostHeadlessDelaySeconds = 0;
+inline constexpr int kMaxHostHeadlessDelaySeconds = 300;
 
 inline constexpr int kMinTelemetrySnapshotIntervalSeconds = 1;
 inline constexpr int kMaxTelemetrySnapshotIntervalSeconds = 60;
@@ -48,6 +50,7 @@ struct HostConfig {
     bool blackout_clear = true;
     int max_present_fps = 10;
     int render_every_n_frames = 0;
+    int headless_delay_seconds = 30;
 
     bool operator==(const HostConfig&) const = default;
 };

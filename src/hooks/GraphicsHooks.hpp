@@ -22,6 +22,8 @@ namespace bo {
 struct HookInstallSummary {
     bool vulkan_hooks_active = false;
     bool gles_hooks_active = false;
+    bool egl_swap_hook_active = false;
+    bool gles_draw_hooks_active = false;
     bool gles_hooks_yielded = false;
     std::size_t installed_hook_count = 0;
     std::string note{};
@@ -53,6 +55,8 @@ class GraphicsHooks {
     [[nodiscard]] bool hasAnyBackendHooks() const noexcept;
     [[nodiscard]] bool isVulkanActive() const noexcept;
     [[nodiscard]] bool isGlesActive() const noexcept;
+    [[nodiscard]] bool isEglSwapActive() const noexcept;
+    [[nodiscard]] bool isGlesDrawActive() const noexcept;
     [[nodiscard]] bool isGlesYielded() const noexcept;
 
     [[nodiscard]] TelemetrySnapshot telemetrySnapshot() const;
@@ -80,12 +84,17 @@ class GraphicsHooks {
     std::atomic<bool> mBlackoutClearActive{false};
     std::atomic<bool> mCurrentFrameIsPreview{false};
     std::atomic<int> mCurrentFrameTargetFps{0};
+    std::atomic<bool> mHeadlessDelayActive{false};
+    std::atomic<int> mHeadlessDelayRemainingSeconds{0};
 
     std::atomic<bool> mVulkanHooksInstalled{false};
     std::atomic<bool> mGlesHooksInstalled{false};
+    std::atomic<bool> mEglSwapHookInstalled{false};
+    std::atomic<bool> mGlesDrawHooksInstalled{false};
     std::atomic<bool> mGlesHooksYielded{false};
     std::atomic<int> mInFlightDetours{0};
     std::atomic<uint64_t> mPresentCounter{0};
+    std::atomic<int64_t> mFirstEligiblePresentNs{0};
 
     // Immutable-while-active policy snapshot read under mPolicyMutex or atomics.
     mutable std::mutex mPolicyMutex;

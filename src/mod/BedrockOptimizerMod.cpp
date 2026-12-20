@@ -155,17 +155,23 @@ bool BedrockOptimizerMod::enable() {
         const auto initialProbe = probeCurrentProcessMaps(mConfig.coexistence);
         logProbeResult(initialProbe, mConfig, "initial");
 
-        // Install Layer 1 Vulkan / EGL-GLES hooks (strictly respecting coexistence yield).
+        // Install Layer 1 Vulkan / EGL-GLES hooks (strictly respecting two-tier coexistence).
         const auto installSummary =
             GraphicsHooks::instance().install(mConfig, initialProbe, logger);
         const std::string_view effectiveProfile = resolveEffectiveProfile(mConfig.profile);
-        logger.info("Layer 1 hooks initialized: profile={} headless={} vulkan={} gles={} "
-                    "gles_yielded={} hooks={}",
+        const int configuredHostDelayS =
+            (effectiveProfile == "host" && mConfig.host.headless_render_bypass)
+                ? mConfig.host.headless_delay_seconds
+                : 0;
+        logger.info("Layer 1 hooks initialized: profile={} headless={} headless_delay_s={} "
+                    "vulkan={} egl_swap={} gles_draw={} gles_draw_yielded={} hooks={}",
                     effectiveProfile,
                     (effectiveProfile == "host" && mConfig.host.headless_render_bypass) ? "on"
                                                                                         : "off",
+                    configuredHostDelayS,
                     installSummary.vulkan_hooks_active ? "on" : "off",
-                    installSummary.gles_hooks_active ? "on" : "off",
+                    installSummary.egl_swap_hook_active ? "on" : "off",
+                    installSummary.gles_draw_hooks_active ? "on" : "off",
                     installSummary.gles_hooks_yielded ? "true" : "false",
                     installSummary.installed_hook_count);
         if (!installSummary.note.empty()) {
@@ -225,17 +231,33 @@ bool BedrockOptimizerMod::enable() {
 
                 // One-time idempotent late-attach if RenderDragon loaded graphics libs lazily.
                 auto& hooks = GraphicsHooks::instance();
+                const bool needsEglLateAttach =
+                    postGraceProbe.has_egl && !hooks.isEglSwapActive();
+                const bool needsGlesDrawLateAttach =
+                    !postGraceProbe.coexistence.yield_gles_hooks &&
+                    (postGraceProbe.has_glesv2 || postGraceProbe.has_glesv3) &&
+                    !hooks.isGlesDrawActive();
                 const bool needsLateAttach =
                     !hooks.hasAnyBackendHooks() ||
-                    (postGraceProbe.has_vulkan && !hooks.isVulkanActive());
+                    (postGraceProbe.has_vulkan && !hooks.isVulkanActive()) ||
+                    needsEglLateAttach || needsGlesDrawLateAttach;
                 if (needsLateAttach) {
                     const auto lateSummary =
                         hooks.tryLateAttach(configSnapshot, postGraceProbe, workerLogger);
+                    const std::string_view workerProfile =
+                        resolveEffectiveProfile(configSnapshot.profile);
+                    const int workerDelayS =
+                        (workerProfile == "host" && configSnapshot.host.headless_render_bypass)
+                            ? configSnapshot.host.headless_delay_seconds
+                            : 0;
                     workerLogger.info(
-                        "Post-grace late-attach result: vulkan={} gles={} gles_yielded={} hooks={}",
+                        "Post-grace late-attach result: vulkan={} egl_swap={} gles_draw={} "
+                        "gles_draw_yielded={} headless_delay_s={} hooks={}",
                         lateSummary.vulkan_hooks_active ? "on" : "off",
-                        lateSummary.gles_hooks_active ? "on" : "off",
+                        lateSummary.egl_swap_hook_active ? "on" : "off",
+                        lateSummary.gles_draw_hooks_active ? "on" : "off",
                         lateSummary.gles_hooks_yielded ? "true" : "false",
+                        workerDelayS,
                         lateSummary.installed_hook_count);
                 }
 

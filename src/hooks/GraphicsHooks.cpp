@@ -236,6 +236,9 @@ struct GraphicsHookDetours {
     // OpenGL ES / EGL Detours
     // -------------------------------------------------------------------------
     static void performSafeGlesBlackout(EGLSurface surface) noexcept {
+        if (GraphicsHooks::instance().mGlesHooksYielded.load(std::memory_order_acquire)) {
+            return;
+        }
         if (!gGlesFns.canPerformBlackoutClear()) {
             return;
         }
@@ -307,11 +310,16 @@ struct GraphicsHookDetours {
                 return orig(dpy, surface);
             }
 
-            const bool performBlackout = hooks.mBlackoutClearActive.load(std::memory_order_acquire);
+            // In two-tier coexistence (glDraw* yielded to Sodium+/BedrockTools),
+            // eglSwapBuffers runs strictly as read-only telemetry + client pacing:
+            // never mutate GL state or perform blackout clears.
+            const bool glesYielded = hooks.mGlesHooksYielded.load(std::memory_order_acquire);
+            const bool performBlackout =
+                !glesYielded && hooks.mBlackoutClearActive.load(std::memory_order_acquire);
             const bool completedWasPreview =
-                hooks.mCurrentFrameIsPreview.load(std::memory_order_acquire);
+                !glesYielded && hooks.mCurrentFrameIsPreview.load(std::memory_order_acquire);
             const int completedHostFps =
-                hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
+                glesYielded ? 0 : hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
 
             if (performBlackout) {
                 performSafeGlesBlackout(surface);
@@ -319,8 +327,10 @@ struct GraphicsHookDetours {
 
             const EGLBoolean swapped = orig(dpy, surface);
 
-            uint64_t completedIdx = 0;
-            (void)hooks.advanceFrameActionForPresent(completedIdx);
+            if (!glesYielded) {
+                uint64_t completedIdx = 0;
+                (void)hooks.advanceFrameActionForPresent(completedIdx);
+            }
 
             int targetFps = 0;
             bool preciseSpin = false;
@@ -348,7 +358,8 @@ struct GraphicsHookDetours {
                                      const void* indices) noexcept {
         const auto orig = gGlesFns.origGlDrawElements[Slot].load(std::memory_order_acquire);
         auto& hooks = GraphicsHooks::instance();
-        if (hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
+        if (!hooks.mGlesHooksYielded.load(std::memory_order_relaxed) &&
+            hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
             hooks.mHooksActive.load(std::memory_order_relaxed) && isCurrentThreadEligibleFast()) {
             hooks.mTelemetry.recordSkippedDrawCall(1);
             return;
@@ -362,7 +373,8 @@ struct GraphicsHookDetours {
     static void detourGlDrawArrays(GLenum mode, GLint first, GLsizei count) noexcept {
         const auto orig = gGlesFns.origGlDrawArrays[Slot].load(std::memory_order_acquire);
         auto& hooks = GraphicsHooks::instance();
-        if (hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
+        if (!hooks.mGlesHooksYielded.load(std::memory_order_relaxed) &&
+            hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
             hooks.mHooksActive.load(std::memory_order_relaxed) && isCurrentThreadEligibleFast()) {
             hooks.mTelemetry.recordSkippedDrawCall(1);
             return;
@@ -378,7 +390,8 @@ struct GraphicsHookDetours {
         const auto orig =
             gGlesFns.origGlDrawElementsInstanced[Slot].load(std::memory_order_acquire);
         auto& hooks = GraphicsHooks::instance();
-        if (hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
+        if (!hooks.mGlesHooksYielded.load(std::memory_order_relaxed) &&
+            hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
             hooks.mHooksActive.load(std::memory_order_relaxed) && isCurrentThreadEligibleFast()) {
             hooks.mTelemetry.recordSkippedDrawCall(1);
             return;
@@ -393,7 +406,8 @@ struct GraphicsHookDetours {
                                             GLsizei instanceCount) noexcept {
         const auto orig = gGlesFns.origGlDrawArraysInstanced[Slot].load(std::memory_order_acquire);
         auto& hooks = GraphicsHooks::instance();
-        if (hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
+        if (!hooks.mGlesHooksYielded.load(std::memory_order_relaxed) &&
+            hooks.mBypassDrawsActive.load(std::memory_order_relaxed) &&
             hooks.mHooksActive.load(std::memory_order_relaxed) && isCurrentThreadEligibleFast()) {
             hooks.mTelemetry.recordSkippedDrawCall(1);
             return;
@@ -868,11 +882,17 @@ void GraphicsHooks::configureRuntimePolicyLocked(const OptimizerConfig& config,
     }
 
     mPresentCounter.store(0, std::memory_order_relaxed);
-    const FrameAction initialAction = decideFrameAction(effectiveProfile, config.host, 0);
+    mFirstEligiblePresentNs.store(0, std::memory_order_release);
+
+    // Evaluate Frame 0 with elapsed = -1 so startup menu delay keeps bypass/blackout off at boot.
+    const FrameAction initialAction = decideFrameAction(effectiveProfile, config.host, 0, -1);
     mBypassDrawsActive.store(initialAction.bypass_draws, std::memory_order_release);
     mBlackoutClearActive.store(initialAction.perform_blackout_clear, std::memory_order_release);
     mCurrentFrameIsPreview.store(initialAction.is_preview_frame, std::memory_order_release);
     mCurrentFrameTargetFps.store(initialAction.target_present_fps, std::memory_order_release);
+    mHeadlessDelayActive.store(initialAction.delay_active, std::memory_order_release);
+    mHeadlessDelayRemainingSeconds.store(initialAction.delay_remaining_seconds,
+                                         std::memory_order_release);
 
     {
         std::lock_guard<std::mutex> pacerLock(mPacerMutex);
@@ -885,17 +905,29 @@ void GraphicsHooks::configureRuntimePolicyLocked(const OptimizerConfig& config,
 
 void GraphicsHooks::syncTelemetryContextLocked() {
     std::string effectiveProfile;
-    bool headlessEnabled = false;
+    bool hostBypassEnabled = false;
     {
         std::lock_guard<std::mutex> policyLock(mPolicyMutex);
         effectiveProfile = mEffectiveProfile;
-        headlessEnabled = (effectiveProfile == "host") && mHostConfig.headless_render_bypass;
+        hostBypassEnabled = (effectiveProfile == "host") && mHostConfig.headless_render_bypass;
     }
 
-    mTelemetry.setRuntimeContext(effectiveProfile, headlessEnabled,
-                                 mGlesHooksYielded.load(std::memory_order_acquire),
-                                 mVulkanHooksInstalled.load(std::memory_order_acquire),
-                                 mGlesHooksInstalled.load(std::memory_order_acquire));
+    const bool vulkanActive = mVulkanHooksInstalled.load(std::memory_order_acquire);
+    const bool eglSwapActive = mEglSwapHookInstalled.load(std::memory_order_acquire);
+    const bool glesDrawActive = mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+    const bool glesYielded = mGlesHooksYielded.load(std::memory_order_acquire);
+    const bool canBypassDraws = vulkanActive || glesDrawActive;
+
+    const bool delayActive =
+        hostBypassEnabled && canBypassDraws && mHeadlessDelayActive.load(std::memory_order_acquire);
+    const bool headlessActive = hostBypassEnabled && canBypassDraws && !delayActive;
+    const int delayRemainingSeconds =
+        (hostBypassEnabled && canBypassDraws)
+            ? mHeadlessDelayRemainingSeconds.load(std::memory_order_acquire)
+            : 0;
+
+    mTelemetry.setRuntimeContext(effectiveProfile, headlessActive, glesYielded, vulkanActive,
+                                 eglSwapActive, glesDrawActive, delayRemainingSeconds);
 }
 
 void GraphicsHooks::installVulkanHooksLocked(pl::log::Logger& logger) {
@@ -978,12 +1010,12 @@ void GraphicsHooks::installVulkanHooksLocked(pl::log::Logger& logger) {
 }
 
 void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log::Logger& logger) {
-    if (mGlesHooksInstalled.load(std::memory_order_acquire)) {
-        return;
-    }
-
+    // Two-tier coexistence: when a companion mod (Sodium+ / BedrockTools) is detected,
+    // yield ALL glDraw* hooks and disable GL blackout state mutation, while keeping
+    // eglSwapBuffers attached at HookPriority::Lowest for read-only telemetry & client pacing.
     if (probe.coexistence.yield_gles_hooks) {
         mGlesHooksYielded.store(true, std::memory_order_release);
+
         std::string mods;
         for (std::size_t i = 0; i < probe.coexistence.detected_mods.size(); ++i) {
             if (i > 0) {
@@ -991,9 +1023,49 @@ void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log
             }
             mods += probe.coexistence.detected_mods[i];
         }
-        logger.warn("GraphicsHooks [EGL/GLES]: yielding ALL EGL/GLES hooks to companion mod(s): "
-                    "[{}]",
-                    mods.empty() ? "coexistence policy" : mods);
+        const std::string modsLabel = mods.empty() ? "coexistence policy" : mods;
+
+        if (!mEglSwapHookInstalled.load(std::memory_order_acquire)) {
+            void* eglHandle = dlopen("libEGL.so", RTLD_NOLOAD | RTLD_LAZY);
+            if (eglHandle != nullptr) {
+                if (void* symSwap = dlsym(eglHandle, "eglSwapBuffers"); symSwap != nullptr) {
+                    pl::memory::FuncPtr origRaw = nullptr;
+                    pl::memory::HookHandle handle(
+                        symSwap, toFuncPtr(&GraphicsHookDetours::detourEglSwapBuffers), &origRaw,
+                        pl::memory::HookPriority::Lowest);
+                    if (handle.installed() && origRaw != nullptr) {
+                        gGlesFns.origEglSwapBuffers.store(fromFuncPtr<PfnEglSwapBuffers>(origRaw),
+                                                          std::memory_order_release);
+                        mHandles.push_back(std::move(handle));
+                        mEglSwapHookInstalled.store(true, std::memory_order_release);
+                    } else {
+                        logger.warn("GraphicsHooks [EGL/GLES]: failed to hook eglSwapBuffers at "
+                                    "Lowest priority");
+                    }
+                }
+                dlclose(eglHandle);
+            }
+        }
+
+        const bool eglActive = mEglSwapHookInstalled.load(std::memory_order_acquire);
+        const bool drawActive = mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+        mGlesHooksInstalled.store(eglActive || drawActive, std::memory_order_release);
+
+        if (eglActive) {
+            logger.warn("GraphicsHooks [EGL/GLES]: two-tier coexistence with [{}] — glDraw* and "
+                        "GL blackout yielded; eglSwapBuffers telemetry/pacing active at Lowest "
+                        "priority",
+                        modsLabel);
+        } else {
+            logger.warn("GraphicsHooks [EGL/GLES]: two-tier coexistence with [{}] — glDraw* and "
+                        "GL blackout yielded; libEGL.so not yet loaded for eglSwapBuffers",
+                        modsLabel);
+        }
+        return;
+    }
+
+    if (mEglSwapHookInstalled.load(std::memory_order_acquire) &&
+        mGlesDrawHooksInstalled.load(std::memory_order_acquire)) {
         return;
     }
 
@@ -1062,9 +1134,7 @@ void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log
         gGlesFns.glClear.store(fromFuncPtr<PfnGlClear>(sym), std::memory_order_release);
     }
 
-    bool anyInstalled = false;
-
-    if (eglHandle != nullptr) {
+    if (!mEglSwapHookInstalled.load(std::memory_order_acquire) && eglHandle != nullptr) {
         if (void* symSwap = dlsym(eglHandle, "eglSwapBuffers"); symSwap != nullptr) {
             pl::memory::FuncPtr origRaw = nullptr;
             pl::memory::HookHandle handle(symSwap,
@@ -1074,7 +1144,7 @@ void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log
                 gGlesFns.origEglSwapBuffers.store(fromFuncPtr<PfnEglSwapBuffers>(origRaw),
                                                   std::memory_order_release);
                 mHandles.push_back(std::move(handle));
-                anyInstalled = true;
+                mEglSwapHookInstalled.store(true, std::memory_order_release);
             } else {
                 logger.warn("GraphicsHooks [EGL/GLES]: failed to hook eglSwapBuffers");
             }
@@ -1083,45 +1153,49 @@ void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log
 
     // Helper to hook a GL draw symbol across libGLESv2.so (slot 0) and libGLESv3.so (slot 1),
     // deduplicating identical target addresses.
-    auto hookGlDrawSymbol = [&](const char* name, auto& origSlots, auto detour0, auto detour1) {
-        void* sym0 = (glesV2Handle != nullptr) ? dlsym(glesV2Handle, name) : nullptr;
-        void* sym1 = (glesV3Handle != nullptr) ? dlsym(glesV3Handle, name) : nullptr;
-        if (sym0 != nullptr) {
-            pl::memory::FuncPtr origRaw = nullptr;
-            pl::memory::HookHandle handle(sym0, toFuncPtr(detour0), &origRaw,
-                                          pl::memory::HookPriority::Normal);
-            if (handle.installed() && origRaw != nullptr) {
-                using FnT = decltype(origSlots[0].load());
-                origSlots[0].store(fromFuncPtr<FnT>(origRaw), std::memory_order_release);
-                mHandles.push_back(std::move(handle));
-                anyInstalled = true;
+    bool anyDrawInstalled = mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+    if (!anyDrawInstalled) {
+        auto hookGlDrawSymbol = [&](const char* name, auto& origSlots, auto detour0, auto detour1) {
+            void* sym0 = (glesV2Handle != nullptr) ? dlsym(glesV2Handle, name) : nullptr;
+            void* sym1 = (glesV3Handle != nullptr) ? dlsym(glesV3Handle, name) : nullptr;
+            if (sym0 != nullptr) {
+                pl::memory::FuncPtr origRaw = nullptr;
+                pl::memory::HookHandle handle(sym0, toFuncPtr(detour0), &origRaw,
+                                              pl::memory::HookPriority::Normal);
+                if (handle.installed() && origRaw != nullptr) {
+                    using FnT = decltype(origSlots[0].load());
+                    origSlots[0].store(fromFuncPtr<FnT>(origRaw), std::memory_order_release);
+                    mHandles.push_back(std::move(handle));
+                    anyDrawInstalled = true;
+                }
             }
-        }
-        if (sym1 != nullptr && sym1 != sym0) {
-            pl::memory::FuncPtr origRaw = nullptr;
-            pl::memory::HookHandle handle(sym1, toFuncPtr(detour1), &origRaw,
-                                          pl::memory::HookPriority::Normal);
-            if (handle.installed() && origRaw != nullptr) {
-                using FnT = decltype(origSlots[1].load());
-                origSlots[1].store(fromFuncPtr<FnT>(origRaw), std::memory_order_release);
-                mHandles.push_back(std::move(handle));
-                anyInstalled = true;
+            if (sym1 != nullptr && sym1 != sym0) {
+                pl::memory::FuncPtr origRaw = nullptr;
+                pl::memory::HookHandle handle(sym1, toFuncPtr(detour1), &origRaw,
+                                              pl::memory::HookPriority::Normal);
+                if (handle.installed() && origRaw != nullptr) {
+                    using FnT = decltype(origSlots[1].load());
+                    origSlots[1].store(fromFuncPtr<FnT>(origRaw), std::memory_order_release);
+                    mHandles.push_back(std::move(handle));
+                    anyDrawInstalled = true;
+                }
             }
-        }
-    };
+        };
 
-    hookGlDrawSymbol("glDrawElements", gGlesFns.origGlDrawElements,
-                     &GraphicsHookDetours::detourGlDrawElements<0>,
-                     &GraphicsHookDetours::detourGlDrawElements<1>);
-    hookGlDrawSymbol("glDrawArrays", gGlesFns.origGlDrawArrays,
-                     &GraphicsHookDetours::detourGlDrawArrays<0>,
-                     &GraphicsHookDetours::detourGlDrawArrays<1>);
-    hookGlDrawSymbol("glDrawElementsInstanced", gGlesFns.origGlDrawElementsInstanced,
-                     &GraphicsHookDetours::detourGlDrawElementsInstanced<0>,
-                     &GraphicsHookDetours::detourGlDrawElementsInstanced<1>);
-    hookGlDrawSymbol("glDrawArraysInstanced", gGlesFns.origGlDrawArraysInstanced,
-                     &GraphicsHookDetours::detourGlDrawArraysInstanced<0>,
-                     &GraphicsHookDetours::detourGlDrawArraysInstanced<1>);
+        hookGlDrawSymbol("glDrawElements", gGlesFns.origGlDrawElements,
+                         &GraphicsHookDetours::detourGlDrawElements<0>,
+                         &GraphicsHookDetours::detourGlDrawElements<1>);
+        hookGlDrawSymbol("glDrawArrays", gGlesFns.origGlDrawArrays,
+                         &GraphicsHookDetours::detourGlDrawArrays<0>,
+                         &GraphicsHookDetours::detourGlDrawArrays<1>);
+        hookGlDrawSymbol("glDrawElementsInstanced", gGlesFns.origGlDrawElementsInstanced,
+                         &GraphicsHookDetours::detourGlDrawElementsInstanced<0>,
+                         &GraphicsHookDetours::detourGlDrawElementsInstanced<1>);
+        hookGlDrawSymbol("glDrawArraysInstanced", gGlesFns.origGlDrawArraysInstanced,
+                         &GraphicsHookDetours::detourGlDrawArraysInstanced<0>,
+                         &GraphicsHookDetours::detourGlDrawArraysInstanced<1>);
+        mGlesDrawHooksInstalled.store(anyDrawInstalled, std::memory_order_release);
+    }
 
     if (eglHandle != nullptr) {
         dlclose(eglHandle);
@@ -1133,10 +1207,13 @@ void GraphicsHooks::installGlesHooksLocked(const MapsProbeResult& probe, pl::log
         dlclose(glesV3Handle);
     }
 
-    mGlesHooksInstalled.store(anyInstalled, std::memory_order_release);
-    if (anyInstalled) {
-        logger.info("GraphicsHooks [EGL/GLES]: active (eglSwapBuffers + glDraw* attached, "
+    const bool eglActive = mEglSwapHookInstalled.load(std::memory_order_acquire);
+    const bool drawActive = mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+    mGlesHooksInstalled.store(eglActive || drawActive, std::memory_order_release);
+    if (eglActive || drawActive) {
+        logger.info("GraphicsHooks [EGL/GLES]: active (egl_swap={}, gles_draw={}, "
                     "blackout_ready={})",
+                    eglActive ? "on" : "off", drawActive ? "on" : "off",
                     gGlesFns.canPerformBlackoutClear() ? "true" : "false");
     }
 }
@@ -1159,15 +1236,22 @@ HookInstallSummary GraphicsHooks::install(const OptimizerConfig& config,
     HookInstallSummary summary{
         .vulkan_hooks_active = mVulkanHooksInstalled.load(std::memory_order_acquire),
         .gles_hooks_active = mGlesHooksInstalled.load(std::memory_order_acquire),
+        .egl_swap_hook_active = mEglSwapHookInstalled.load(std::memory_order_acquire),
+        .gles_draw_hooks_active = mGlesDrawHooksInstalled.load(std::memory_order_acquire),
         .gles_hooks_yielded = mGlesHooksYielded.load(std::memory_order_acquire),
         .installed_hook_count = mHandles.size(),
         .note = {},
     };
 
     if (!summary.vulkan_hooks_active && !summary.gles_hooks_active) {
-        summary.note = summary.gles_hooks_yielded
-                           ? "No graphics hooks attached (GLES yielded; Vulkan not yet loaded)"
-                           : "No graphics libraries loaded yet; eligible for post-grace late attach";
+        summary.note =
+            summary.gles_hooks_yielded
+                ? "No graphics hooks attached yet (glDraw* yielded; libEGL.so and libvulkan.so not yet loaded)"
+                : "No graphics libraries loaded yet; eligible for post-grace late attach";
+    } else if (summary.gles_hooks_yielded && summary.egl_swap_hook_active &&
+               !summary.gles_draw_hooks_active) {
+        summary.note = "Two-tier coexistence active: glDraw* and GL blackout yielded; "
+                       "eglSwapBuffers telemetry/pacing active at Lowest priority";
     }
     return summary;
 }
@@ -1186,7 +1270,11 @@ HookInstallSummary GraphicsHooks::tryLateAttach(const OptimizerConfig& config,
     if (!mVulkanHooksInstalled.load(std::memory_order_acquire)) {
         installVulkanHooksLocked(logger);
     }
-    if (!mGlesHooksInstalled.load(std::memory_order_acquire)) {
+    const bool needEgl = !mEglSwapHookInstalled.load(std::memory_order_acquire);
+    const bool needGlesDraw =
+        !probe.coexistence.yield_gles_hooks &&
+        !mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+    if (needEgl || needGlesDraw) {
         installGlesHooksLocked(probe, logger);
     }
 
@@ -1195,6 +1283,8 @@ HookInstallSummary GraphicsHooks::tryLateAttach(const OptimizerConfig& config,
     return HookInstallSummary{
         .vulkan_hooks_active = mVulkanHooksInstalled.load(std::memory_order_acquire),
         .gles_hooks_active = mGlesHooksInstalled.load(std::memory_order_acquire),
+        .egl_swap_hook_active = mEglSwapHookInstalled.load(std::memory_order_acquire),
+        .gles_draw_hooks_active = mGlesDrawHooksInstalled.load(std::memory_order_acquire),
         .gles_hooks_yielded = mGlesHooksYielded.load(std::memory_order_acquire),
         .installed_hook_count = mHandles.size(),
         .note = "Post-grace late-attach evaluation complete",
@@ -1210,6 +1300,9 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         mBlackoutClearActive.store(false, std::memory_order_release);
         mCurrentFrameIsPreview.store(false, std::memory_order_release);
         mCurrentFrameTargetFps.store(0, std::memory_order_release);
+        mHeadlessDelayActive.store(false, std::memory_order_release);
+        mHeadlessDelayRemainingSeconds.store(0, std::memory_order_release);
+        mFirstEligiblePresentNs.store(0, std::memory_order_release);
         {
             std::lock_guard<std::mutex> pacerLock(mPacerMutex);
             mStopRequested.store(true, std::memory_order_release);
@@ -1230,6 +1323,11 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         mHandles.clear();
         mVulkanHooksInstalled.store(false, std::memory_order_release);
         mGlesHooksInstalled.store(false, std::memory_order_release);
+        mEglSwapHookInstalled.store(false, std::memory_order_release);
+        mGlesDrawHooksInstalled.store(false, std::memory_order_release);
+        mHeadlessDelayActive.store(false, std::memory_order_release);
+        mHeadlessDelayRemainingSeconds.store(0, std::memory_order_release);
+        mFirstEligiblePresentNs.store(0, std::memory_order_release);
 
         {
             std::lock_guard<std::mutex> rpLock(mRenderPassMutex);
@@ -1257,6 +1355,14 @@ bool GraphicsHooks::isGlesActive() const noexcept {
     return mGlesHooksInstalled.load(std::memory_order_acquire);
 }
 
+bool GraphicsHooks::isEglSwapActive() const noexcept {
+    return mEglSwapHookInstalled.load(std::memory_order_acquire);
+}
+
+bool GraphicsHooks::isGlesDrawActive() const noexcept {
+    return mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+}
+
 bool GraphicsHooks::isGlesYielded() const noexcept {
     return mGlesHooksYielded.load(std::memory_order_acquire);
 }
@@ -1267,6 +1373,20 @@ FrameAction GraphicsHooks::advanceFrameActionForPresent(uint64_t& outCompletedPr
     const uint64_t completed = mPresentCounter.fetch_add(1, std::memory_order_relaxed);
     outCompletedPresentIdx = completed;
 
+    const int64_t nowNs = std::max<int64_t>(1, monotonicNowNs());
+    int64_t firstNs = mFirstEligiblePresentNs.load(std::memory_order_acquire);
+    if (firstNs == 0) {
+        int64_t expected = 0;
+        if (mFirstEligiblePresentNs.compare_exchange_strong(expected, nowNs,
+                                                            std::memory_order_acq_rel,
+                                                            std::memory_order_acquire)) {
+            firstNs = nowNs;
+        } else {
+            firstNs = expected;
+        }
+    }
+    const int64_t elapsedNs = (firstNs > 0 && nowNs >= firstNs) ? (nowNs - firstNs) : 0;
+
     std::string effectiveProfile;
     HostConfig hostCfg{};
     {
@@ -1275,11 +1395,24 @@ FrameAction GraphicsHooks::advanceFrameActionForPresent(uint64_t& outCompletedPr
         hostCfg = mHostConfig;
     }
 
-    const FrameAction nextAction = decideFrameAction(effectiveProfile, hostCfg, completed + 1);
+    const FrameAction nextAction =
+        decideFrameAction(effectiveProfile, hostCfg, completed + 1, elapsedNs);
     mBypassDrawsActive.store(nextAction.bypass_draws, std::memory_order_release);
     mBlackoutClearActive.store(nextAction.perform_blackout_clear, std::memory_order_release);
     mCurrentFrameIsPreview.store(nextAction.is_preview_frame, std::memory_order_release);
     mCurrentFrameTargetFps.store(nextAction.target_present_fps, std::memory_order_release);
+
+    const bool canBypass = mVulkanHooksInstalled.load(std::memory_order_acquire) ||
+                           mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+    const bool hostBypassConfigured =
+        (effectiveProfile == "host") && hostCfg.headless_render_bypass && canBypass;
+    const bool headlessNowActive = hostBypassConfigured && !nextAction.delay_active;
+    const int delayRemaining = hostBypassConfigured ? nextAction.delay_remaining_seconds : 0;
+
+    mHeadlessDelayActive.store(hostBypassConfigured && nextAction.delay_active,
+                               std::memory_order_release);
+    mHeadlessDelayRemainingSeconds.store(delayRemaining, std::memory_order_release);
+    mTelemetry.setHeadlessState(headlessNowActive, delayRemaining);
     return nextAction;
 }
 
