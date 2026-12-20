@@ -26,6 +26,7 @@ struct FrameAction {
 [[nodiscard]] FrameAction decideFrameAction(std::string_view effectiveProfile,
                                             const HostConfig& host,
                                             uint64_t presentIndex,
-                                            int64_t elapsedSinceFirstPresentNs = -1) noexcept;
+                                            int64_t elapsedSinceFirstPresentNs = -1,
+                                            bool manualBlackoutRequested = false) noexcept;
 
 } // namespace bo

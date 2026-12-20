@@ -318,8 +318,6 @@ struct GraphicsHookDetours {
                 !glesYielded && hooks.mBlackoutClearActive.load(std::memory_order_acquire);
             const bool completedWasPreview =
                 !glesYielded && hooks.mCurrentFrameIsPreview.load(std::memory_order_acquire);
-            const int completedHostFps =
-                glesYielded ? 0 : hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
 
             if (performBlackout) {
                 performSafeGlesBlackout(surface);
@@ -332,10 +330,16 @@ struct GraphicsHookDetours {
                 (void)hooks.advanceFrameActionForPresent(completedIdx);
             }
 
+            // Capture wakeEpoch BEFORE reading target FPS so a concurrent setManualBlackout(false)
+            // either zeroes paceHostFps or bumps mWakeEpoch, guaranteeing < 1 ms instant wake.
+            const uint64_t wakeEpoch = hooks.mWakeEpoch.load(std::memory_order_acquire);
+            const int paceHostFps =
+                glesYielded ? 0 : hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
+
             int targetFps = 0;
             bool preciseSpin = false;
-            if (completedHostFps > 0) {
-                targetFps = completedHostFps;
+            if (paceHostFps > 0) {
+                targetFps = paceHostFps;
                 preciseSpin = false;
             } else {
                 std::lock_guard<std::mutex> policyLock(hooks.mPolicyMutex);
@@ -343,7 +347,7 @@ struct GraphicsHookDetours {
                 preciseSpin = hooks.mClientConfig.precise_pacing;
             }
 
-            const int64_t pacedWaitNs = hooks.paceCurrentFrame(targetFps, preciseSpin);
+            const int64_t pacedWaitNs = hooks.paceCurrentFrame(targetFps, preciseSpin, wakeEpoch);
             hooks.mTelemetry.recordPresent(GraphicsHooks::monotonicNowNs(),
                                            GraphicsBackend::OpenGLES, threadName, pacedWaitNs,
                                            completedWasPreview);
@@ -699,18 +703,21 @@ struct GraphicsHookDetours {
 
             const bool completedWasPreview =
                 hooks.mCurrentFrameIsPreview.load(std::memory_order_acquire);
-            const int completedHostFps =
-                hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
 
             const VkResult result = realFn(queue, pPresentInfo);
 
             uint64_t completedIdx = 0;
             (void)hooks.advanceFrameActionForPresent(completedIdx);
 
+            // Capture wakeEpoch BEFORE reading target FPS so a concurrent setManualBlackout(false)
+            // either zeroes paceHostFps or bumps mWakeEpoch, guaranteeing < 1 ms instant wake.
+            const uint64_t wakeEpoch = hooks.mWakeEpoch.load(std::memory_order_acquire);
+            const int paceHostFps = hooks.mCurrentFrameTargetFps.load(std::memory_order_acquire);
+
             int targetFps = 0;
             bool preciseSpin = false;
-            if (completedHostFps > 0) {
-                targetFps = completedHostFps;
+            if (paceHostFps > 0) {
+                targetFps = paceHostFps;
                 preciseSpin = false;
             } else {
                 std::lock_guard<std::mutex> policyLock(hooks.mPolicyMutex);
@@ -718,7 +725,7 @@ struct GraphicsHookDetours {
                 preciseSpin = hooks.mClientConfig.precise_pacing;
             }
 
-            const int64_t pacedWaitNs = hooks.paceCurrentFrame(targetFps, preciseSpin);
+            const int64_t pacedWaitNs = hooks.paceCurrentFrame(targetFps, preciseSpin, wakeEpoch);
             hooks.mTelemetry.recordPresent(GraphicsHooks::monotonicNowNs(), GraphicsBackend::Vulkan,
                                            threadName, pacedWaitNs, completedWasPreview);
             return result;
@@ -883,9 +890,16 @@ void GraphicsHooks::configureRuntimePolicyLocked(const OptimizerConfig& config,
 
     mPresentCounter.store(0, std::memory_order_relaxed);
     mFirstEligiblePresentNs.store(0, std::memory_order_release);
+    mManualBlackoutRequested.store(false, std::memory_order_release);
 
-    // Evaluate Frame 0 with elapsed = -1 so startup menu delay keeps bypass/blackout off at boot.
-    const FrameAction initialAction = decideFrameAction(effectiveProfile, config.host, 0, -1);
+    // Evaluate Frame 0 with elapsed = -1 and manualBlackout = false so startup menus stay visible.
+    const FrameAction initialAction =
+        decideFrameAction(effectiveProfile, config.host, 0, -1, false);
+    const bool initialEngaged =
+        (effectiveProfile == "host") && config.host.headless_render_bypass &&
+        !initialAction.delay_active &&
+        (initialAction.bypass_draws || initialAction.is_preview_frame ||
+         initialAction.target_present_fps > 0);
     mBypassDrawsActive.store(initialAction.bypass_draws, std::memory_order_release);
     mBlackoutClearActive.store(initialAction.perform_blackout_clear, std::memory_order_release);
     mCurrentFrameIsPreview.store(initialAction.is_preview_frame, std::memory_order_release);
@@ -893,6 +907,7 @@ void GraphicsHooks::configureRuntimePolicyLocked(const OptimizerConfig& config,
     mHeadlessDelayActive.store(initialAction.delay_active, std::memory_order_release);
     mHeadlessDelayRemainingSeconds.store(initialAction.delay_remaining_seconds,
                                          std::memory_order_release);
+    mHeadlessBypassEngaged.store(initialEngaged, std::memory_order_release);
 
     {
         std::lock_guard<std::mutex> pacerLock(mPacerMutex);
@@ -905,10 +920,12 @@ void GraphicsHooks::configureRuntimePolicyLocked(const OptimizerConfig& config,
 
 void GraphicsHooks::syncTelemetryContextLocked() {
     std::string effectiveProfile;
+    std::string triggerMode = "manual";
     bool hostBypassEnabled = false;
     {
         std::lock_guard<std::mutex> policyLock(mPolicyMutex);
         effectiveProfile = mEffectiveProfile;
+        triggerMode = mHostConfig.trigger_mode;
         hostBypassEnabled = (effectiveProfile == "host") && mHostConfig.headless_render_bypass;
     }
 
@@ -917,17 +934,18 @@ void GraphicsHooks::syncTelemetryContextLocked() {
     const bool glesDrawActive = mGlesDrawHooksInstalled.load(std::memory_order_acquire);
     const bool glesYielded = mGlesHooksYielded.load(std::memory_order_acquire);
     const bool canBypassDraws = vulkanActive || glesDrawActive;
+    const bool manualRequested = mManualBlackoutRequested.load(std::memory_order_acquire);
 
-    const bool delayActive =
-        hostBypassEnabled && canBypassDraws && mHeadlessDelayActive.load(std::memory_order_acquire);
-    const bool headlessActive = hostBypassEnabled && canBypassDraws && !delayActive;
+    const bool headlessActive =
+        hostBypassEnabled && canBypassDraws && mHeadlessBypassEngaged.load(std::memory_order_acquire);
     const int delayRemainingSeconds =
         (hostBypassEnabled && canBypassDraws)
             ? mHeadlessDelayRemainingSeconds.load(std::memory_order_acquire)
             : 0;
 
     mTelemetry.setRuntimeContext(effectiveProfile, headlessActive, glesYielded, vulkanActive,
-                                 eglSwapActive, glesDrawActive, delayRemainingSeconds);
+                                 eglSwapActive, glesDrawActive, delayRemainingSeconds,
+                                 manualRequested, triggerMode);
 }
 
 void GraphicsHooks::installVulkanHooksLocked(pl::log::Logger& logger) {
@@ -1296,6 +1314,8 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         // Phase 1: immediately turn all detours into instant pass-throughs and wake pacer
         // under mPacerMutex to prevent any lost-wakeup race on mPacerCv.
         mHooksActive.store(false, std::memory_order_release);
+        mManualBlackoutRequested.store(false, std::memory_order_release);
+        mHeadlessBypassEngaged.store(false, std::memory_order_release);
         mBypassDrawsActive.store(false, std::memory_order_release);
         mBlackoutClearActive.store(false, std::memory_order_release);
         mCurrentFrameIsPreview.store(false, std::memory_order_release);
@@ -1306,6 +1326,7 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         {
             std::lock_guard<std::mutex> pacerLock(mPacerMutex);
             mStopRequested.store(true, std::memory_order_release);
+            mWakeEpoch.fetch_add(1, std::memory_order_acq_rel);
         }
         mPacerCv.notify_all();
 
@@ -1327,6 +1348,8 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         mGlesDrawHooksInstalled.store(false, std::memory_order_release);
         mHeadlessDelayActive.store(false, std::memory_order_release);
         mHeadlessDelayRemainingSeconds.store(0, std::memory_order_release);
+        mHeadlessBypassEngaged.store(false, std::memory_order_release);
+        mManualBlackoutRequested.store(false, std::memory_order_release);
         mFirstEligiblePresentNs.store(0, std::memory_order_release);
 
         {
@@ -1340,6 +1363,82 @@ void GraphicsHooks::uninstall(pl::log::Logger& logger) noexcept {
         }
     } catch (...) {
     }
+}
+
+void GraphicsHooks::setManualBlackout(bool enabled) noexcept {
+    try {
+        std::string effectiveProfile;
+        HostConfig hostCfg{};
+        {
+            std::lock_guard<std::mutex> policyLock(mPolicyMutex);
+            effectiveProfile = mEffectiveProfile;
+            hostCfg = mHostConfig;
+        }
+
+        const bool effectiveEnabled =
+            enabled && (effectiveProfile == "host") && hostCfg.headless_render_bypass;
+        const bool prevManual =
+            mManualBlackoutRequested.exchange(effectiveEnabled, std::memory_order_acq_rel);
+
+        const int64_t nowNs = std::max<int64_t>(1, monotonicNowNs());
+        // If exiting blackout in "delay" mode, restart the menu delay timer from now so the
+        // user gets a full menu window instead of immediate re-blackout on the next present.
+        if (!effectiveEnabled && hostCfg.trigger_mode == "delay") {
+            mFirstEligiblePresentNs.store(nowNs, std::memory_order_release);
+        }
+
+        const int64_t firstNs = mFirstEligiblePresentNs.load(std::memory_order_acquire);
+        const int64_t elapsedNs =
+            (firstNs > 0 && nowNs >= firstNs) ? (nowNs - firstNs) : -1;
+        const uint64_t presentIdx = mPresentCounter.load(std::memory_order_relaxed);
+
+        const FrameAction action =
+            decideFrameAction(effectiveProfile, hostCfg, presentIdx, elapsedNs, effectiveEnabled);
+        mBypassDrawsActive.store(action.bypass_draws, std::memory_order_release);
+        mBlackoutClearActive.store(action.perform_blackout_clear, std::memory_order_release);
+        mCurrentFrameIsPreview.store(action.is_preview_frame, std::memory_order_release);
+        mCurrentFrameTargetFps.store(action.target_present_fps, std::memory_order_release);
+
+        const bool canBypass = mVulkanHooksInstalled.load(std::memory_order_acquire) ||
+                               mGlesDrawHooksInstalled.load(std::memory_order_acquire);
+        const bool hostBypassConfigured =
+            (effectiveProfile == "host") && hostCfg.headless_render_bypass && canBypass;
+        const bool nowEngaged =
+            hostBypassConfigured && !action.delay_active &&
+            (action.bypass_draws || action.is_preview_frame || action.target_present_fps > 0);
+        const int delayRemaining = hostBypassConfigured ? action.delay_remaining_seconds : 0;
+
+        mHeadlessDelayActive.store(hostBypassConfigured && action.delay_active,
+                                   std::memory_order_release);
+        mHeadlessDelayRemainingSeconds.store(delayRemaining, std::memory_order_release);
+        const bool prevEngaged =
+            mHeadlessBypassEngaged.exchange(nowEngaged, std::memory_order_acq_rel);
+
+        if (prevManual != effectiveEnabled || prevEngaged != nowEngaged) {
+            mTelemetry.resetSamplesOnly();
+        }
+        mTelemetry.setHostControlState(effectiveEnabled, hostCfg.trigger_mode);
+        mTelemetry.setHeadlessState(nowEngaged, delayRemaining);
+
+        // Reset pacer and interrupt any in-flight host sleep slice immediately (< 1 ms wake).
+        {
+            std::lock_guard<std::mutex> pacerLock(mPacerMutex);
+            mFramePacer.reset();
+            if (!effectiveEnabled || prevEngaged != nowEngaged) {
+                mWakeEpoch.fetch_add(1, std::memory_order_acq_rel);
+            }
+        }
+        mPacerCv.notify_all();
+    } catch (...) {
+    }
+}
+
+bool GraphicsHooks::isManualBlackoutActive() const noexcept {
+    return mManualBlackoutRequested.load(std::memory_order_acquire);
+}
+
+bool GraphicsHooks::isHeadlessBypassEngaged() const noexcept {
+    return mHeadlessBypassEngaged.load(std::memory_order_acquire);
 }
 
 bool GraphicsHooks::hasAnyBackendHooks() const noexcept {
@@ -1395,8 +1494,9 @@ FrameAction GraphicsHooks::advanceFrameActionForPresent(uint64_t& outCompletedPr
         hostCfg = mHostConfig;
     }
 
+    const bool manualRequested = mManualBlackoutRequested.load(std::memory_order_acquire);
     const FrameAction nextAction =
-        decideFrameAction(effectiveProfile, hostCfg, completed + 1, elapsedNs);
+        decideFrameAction(effectiveProfile, hostCfg, completed + 1, elapsedNs, manualRequested);
     mBypassDrawsActive.store(nextAction.bypass_draws, std::memory_order_release);
     mBlackoutClearActive.store(nextAction.perform_blackout_clear, std::memory_order_release);
     mCurrentFrameIsPreview.store(nextAction.is_preview_frame, std::memory_order_release);
@@ -1406,18 +1506,31 @@ FrameAction GraphicsHooks::advanceFrameActionForPresent(uint64_t& outCompletedPr
                            mGlesDrawHooksInstalled.load(std::memory_order_acquire);
     const bool hostBypassConfigured =
         (effectiveProfile == "host") && hostCfg.headless_render_bypass && canBypass;
-    const bool headlessNowActive = hostBypassConfigured && !nextAction.delay_active;
+    const bool headlessNowActive =
+        hostBypassConfigured && !nextAction.delay_active &&
+        (nextAction.bypass_draws || nextAction.is_preview_frame ||
+         nextAction.target_present_fps > 0);
     const int delayRemaining = hostBypassConfigured ? nextAction.delay_remaining_seconds : 0;
 
     mHeadlessDelayActive.store(hostBypassConfigured && nextAction.delay_active,
                                std::memory_order_release);
     mHeadlessDelayRemainingSeconds.store(delayRemaining, std::memory_order_release);
+    const bool prevHeadlessActive =
+        mHeadlessBypassEngaged.exchange(headlessNowActive, std::memory_order_acq_rel);
+    if (prevHeadlessActive != headlessNowActive) {
+        mTelemetry.resetSamplesOnly();
+        std::lock_guard<std::mutex> pacerLock(mPacerMutex);
+        mFramePacer.reset();
+    }
     mTelemetry.setHeadlessState(headlessNowActive, delayRemaining);
     return nextAction;
 }
 
-int64_t GraphicsHooks::paceCurrentFrame(int targetFps, bool preciseSpin) noexcept {
-    if (targetFps <= 0 || mStopRequested.load(std::memory_order_acquire)) {
+int64_t GraphicsHooks::paceCurrentFrame(int targetFps,
+                                        bool preciseSpin,
+                                        uint64_t wakeEpoch) noexcept {
+    if (targetFps <= 0 || mStopRequested.load(std::memory_order_acquire) ||
+        mWakeEpoch.load(std::memory_order_acquire) != wakeEpoch) {
         return 0;
     }
 
@@ -1426,6 +1539,10 @@ int64_t GraphicsHooks::paceCurrentFrame(int targetFps, bool preciseSpin) noexcep
         WaitPlan plan{};
         {
             std::lock_guard<std::mutex> pacerLock(mPacerMutex);
+            if (mStopRequested.load(std::memory_order_acquire) ||
+                mWakeEpoch.load(std::memory_order_acquire) != wakeEpoch) {
+                return 0;
+            }
             plan = mFramePacer.computeWaitPlan(startNs, targetFps, preciseSpin);
         }
 
@@ -1438,25 +1555,27 @@ int64_t GraphicsHooks::paceCurrentFrame(int targetFps, bool preciseSpin) noexcep
         const int64_t sleepTargetNs =
             std::min(startNs + std::max<int64_t>(0, plan.sleep_ns), hardDeadlineNs);
 
+        auto shouldAbortWait = [this, wakeEpoch]() noexcept -> bool {
+            return mStopRequested.load(std::memory_order_acquire) ||
+                   mWakeEpoch.load(std::memory_order_acquire) != wakeEpoch;
+        };
+
         if (plan.sleep_ns > 0) {
             std::unique_lock<std::mutex> waitLock(mPacerMutex);
-            while (!mStopRequested.load(std::memory_order_acquire)) {
+            while (!shouldAbortWait()) {
                 const int64_t now = monotonicNowNs();
                 if (now >= sleepTargetNs) {
                     break;
                 }
                 const int64_t sliceNs =
                     std::min(sleepTargetNs - now, kInterruptibleSleepSliceNs);
-                mPacerCv.wait_for(waitLock, std::chrono::nanoseconds(sliceNs), [this]() {
-                    return mStopRequested.load(std::memory_order_acquire);
-                });
+                mPacerCv.wait_for(waitLock, std::chrono::nanoseconds(sliceNs), shouldAbortWait);
             }
         }
 
-        if (plan.spin_until_ns > 0 && !mStopRequested.load(std::memory_order_acquire)) {
+        if (plan.spin_until_ns > 0 && !shouldAbortWait()) {
             const int64_t spinDeadlineNs = std::min(plan.spin_until_ns, hardDeadlineNs);
-            while (!mStopRequested.load(std::memory_order_acquire) &&
-                   monotonicNowNs() < spinDeadlineNs) {
+            while (!shouldAbortWait() && monotonicNowNs() < spinDeadlineNs) {
                 cpuRelax();
             }
         }

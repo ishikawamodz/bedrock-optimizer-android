@@ -79,6 +79,10 @@ OrderedJson toOrderedJson(const OptimizerConfig& config) {
              {"max_present_fps", config.host.max_present_fps},
              {"render_every_n_frames", config.host.render_every_n_frames},
              {"headless_delay_seconds", config.host.headless_delay_seconds},
+             {"trigger_mode", config.host.trigger_mode},
+             {"double_tap_to_wake", config.host.double_tap_to_wake},
+             {"double_tap_window_ms", config.host.double_tap_window_ms},
+             {"show_blackout_button", config.host.show_blackout_button},
          }},
         {"telemetry",
          OrderedJson{
@@ -91,6 +95,7 @@ OrderedJson toOrderedJson(const OptimizerConfig& config) {
              {"log_graphics_probe", config.diagnostics.log_graphics_probe},
              {"log_mod_conflicts", config.diagnostics.log_mod_conflicts},
              {"dump_probe_report", config.diagnostics.dump_probe_report},
+             {"dump_engine_probe", config.diagnostics.dump_engine_probe},
          }},
         {"coexistence",
          OrderedJson{
@@ -104,6 +109,10 @@ OrderedJson toOrderedJson(const OptimizerConfig& config) {
 
 bool isValidProfile(std::string_view profile) noexcept {
     return profile == "auto" || profile == "client" || profile == "host";
+}
+
+bool isValidHostTriggerMode(std::string_view mode) noexcept {
+    return mode == "manual" || mode == "delay";
 }
 
 std::string_view resolveEffectiveProfile(std::string_view configuredProfile) noexcept {
@@ -150,6 +159,13 @@ std::vector<std::string> validateAndNormalize(OptimizerConfig& config) {
                "host.render_every_n_frames", warnings);
     clampField(config.host.headless_delay_seconds, kMinHostHeadlessDelaySeconds,
                kMaxHostHeadlessDelaySeconds, "host.headless_delay_seconds", warnings);
+    if (!isValidHostTriggerMode(config.host.trigger_mode)) {
+        warnings.push_back("Unknown host.trigger_mode '" + config.host.trigger_mode +
+                           "'; falling back to 'manual'");
+        config.host.trigger_mode = "manual";
+    }
+    clampField(config.host.double_tap_window_ms, kMinHostDoubleTapWindowMs,
+               kMaxHostDoubleTapWindowMs, "host.double_tap_window_ms", warnings);
 
     clampField(config.telemetry.snapshot_interval_seconds, kMinTelemetrySnapshotIntervalSeconds,
                kMaxTelemetrySnapshotIntervalSeconds, "telemetry.snapshot_interval_seconds",
@@ -229,6 +245,14 @@ ConfigParseResult parseConfigJson(std::string_view jsonText) {
                               result.config.host.render_every_n_frames, result.warnings);
                 readIfMatches(host, "headless_delay_seconds",
                               result.config.host.headless_delay_seconds, result.warnings);
+                readIfMatches(host, "trigger_mode", result.config.host.trigger_mode,
+                              result.warnings);
+                readIfMatches(host, "double_tap_to_wake", result.config.host.double_tap_to_wake,
+                              result.warnings);
+                readIfMatches(host, "double_tap_window_ms",
+                              result.config.host.double_tap_window_ms, result.warnings);
+                readIfMatches(host, "show_blackout_button",
+                              result.config.host.show_blackout_button, result.warnings);
             } else {
                 result.warnings.emplace_back(
                     "Field 'host' is not a JSON object; keeping defaults");
@@ -259,6 +283,8 @@ ConfigParseResult parseConfigJson(std::string_view jsonText) {
                               result.config.diagnostics.log_mod_conflicts, result.warnings);
                 readIfMatches(diag, "dump_probe_report",
                               result.config.diagnostics.dump_probe_report, result.warnings);
+                readIfMatches(diag, "dump_engine_probe",
+                              result.config.diagnostics.dump_engine_probe, result.warnings);
             } else {
                 result.warnings.emplace_back(
                     "Field 'diagnostics' is not a JSON object; keeping defaults");
@@ -422,6 +448,10 @@ std::string generateConfigSchemaJson(int indent) {
                        {"max_present_fps", defaults.host.max_present_fps},
                        {"render_every_n_frames", defaults.host.render_every_n_frames},
                        {"headless_delay_seconds", defaults.host.headless_delay_seconds},
+                       {"trigger_mode", defaults.host.trigger_mode},
+                       {"double_tap_to_wake", defaults.host.double_tap_to_wake},
+                       {"double_tap_window_ms", defaults.host.double_tap_window_ms},
+                       {"show_blackout_button", defaults.host.show_blackout_button},
                    }},
                   {"properties",
                    OrderedJson{
@@ -467,9 +497,44 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.host.headless_delay_seconds},
                             {"title", "Headless Startup Delay (s)"},
                             {"description",
-                             "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage, keeping menus and world loading responsive (0-300s)."},
+                             "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage in delay trigger mode, keeping menus and world loading responsive (0-300s)."},
                             {"minimum", kMinHostHeadlessDelaySeconds},
                             {"maximum", kMaxHostHeadlessDelaySeconds},
+                        }},
+                       {"trigger_mode",
+                        OrderedJson{
+                            {"type", "string"},
+                            {"enum", OrderedJson::array({"manual", "delay"})},
+                            {"default", defaults.host.trigger_mode},
+                            {"title", "Blackout Trigger Mode"},
+                            {"description",
+                             "Controls when Host AMOLED blackout engages: 'manual' keeps menus/world 100% visible until you tap the AMOLED Blackout button; 'delay' auto-engages after headless_delay_seconds."},
+                        }},
+                       {"double_tap_to_wake",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.host.double_tap_to_wake},
+                            {"title", "Double-Tap to Wake"},
+                            {"description",
+                             "Double-tap anywhere on screen while Host AMOLED blackout is active to instantly wake rendering and restore the menu."},
+                        }},
+                       {"double_tap_window_ms",
+                        OrderedJson{
+                            {"type", "integer"},
+                            {"default", defaults.host.double_tap_window_ms},
+                            {"title", "Double-Tap Window (ms)"},
+                            {"description",
+                             "Maximum interval in milliseconds between two taps to trigger wake from AMOLED blackout (150-1000 ms)."},
+                            {"minimum", kMinHostDoubleTapWindowMs},
+                            {"maximum", kMaxHostDoubleTapWindowMs},
+                        }},
+                       {"show_blackout_button",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.host.show_blackout_button},
+                            {"title", "Show AMOLED Blackout Button"},
+                            {"description",
+                             "Register the LeviLauncher floating AMOLED Blackout button and ModMenu toggle when running in host profile."},
                         }},
                    }},
               }},
@@ -523,12 +588,13 @@ std::string generateConfigSchemaJson(int indent) {
                   {"type", "object"},
                   {"title", "Diagnostics"},
                   {"description",
-                   "Read-only startup diagnostics for graphics backend and co-loaded mod detection."},
+                   "Read-only startup diagnostics for graphics backend, co-loaded mods, and ARM64 engine anchor discovery."},
                   {"default",
                    OrderedJson{
                        {"log_graphics_probe", defaults.diagnostics.log_graphics_probe},
                        {"log_mod_conflicts", defaults.diagnostics.log_mod_conflicts},
                        {"dump_probe_report", defaults.diagnostics.dump_probe_report},
+                       {"dump_engine_probe", defaults.diagnostics.dump_engine_probe},
                    }},
                   {"properties",
                    OrderedJson{
@@ -555,6 +621,14 @@ std::string generateConfigSchemaJson(int indent) {
                             {"title", "Dump Probe Report"},
                             {"description",
                              "Write a post-grace JSON diagnostics snapshot to data/probe_report.json."},
+                        }},
+                       {"dump_engine_probe",
+                        OrderedJson{
+                            {"type", "boolean"},
+                            {"default", defaults.diagnostics.dump_engine_probe},
+                            {"title", "Dump Engine Probe"},
+                            {"description",
+                             "Run a read-only single-pass ARM64 ADRP+ADD xref scan of libminecraftpe.so once after boot grace and write data/engine_probe.json (zero hooks, zero root)."},
                         }},
                    }},
               }},

@@ -23,6 +23,8 @@ inline constexpr int kMinHostRenderEveryN = 0;
 inline constexpr int kMaxHostRenderEveryN = 120;
 inline constexpr int kMinHostHeadlessDelaySeconds = 0;
 inline constexpr int kMaxHostHeadlessDelaySeconds = 300;
+inline constexpr int kMinHostDoubleTapWindowMs = 150;
+inline constexpr int kMaxHostDoubleTapWindowMs = 1000;
 
 inline constexpr int kMinTelemetrySnapshotIntervalSeconds = 1;
 inline constexpr int kMaxTelemetrySnapshotIntervalSeconds = 60;
@@ -51,6 +53,10 @@ struct HostConfig {
     int max_present_fps = 10;
     int render_every_n_frames = 0;
     int headless_delay_seconds = 30;
+    std::string trigger_mode = "manual";
+    bool double_tap_to_wake = true;
+    int double_tap_window_ms = 400;
+    bool show_blackout_button = true;
 
     bool operator==(const HostConfig&) const = default;
 };
@@ -67,6 +73,7 @@ struct DiagnosticsConfig {
     bool log_graphics_probe = true;
     bool log_mod_conflicts = true;
     bool dump_probe_report = true;
+    bool dump_engine_probe = true;
 
     bool operator==(const DiagnosticsConfig&) const = default;
 };
@@ -110,6 +117,8 @@ struct ConfigParseResult {
 };
 
 [[nodiscard]] bool isValidProfile(std::string_view profile) noexcept;
+
+[[nodiscard]] bool isValidHostTriggerMode(std::string_view mode) noexcept;
 
 [[nodiscard]] std::string_view resolveEffectiveProfile(std::string_view configuredProfile) noexcept;
 

@@ -2,7 +2,9 @@
 
 #include "bo/FrameTelemetry.hpp"
 #include "bo/Version.hpp"
+#include "engine/EngineProbeRunner.hpp"
 #include "hooks/GraphicsHooks.hpp"
+#include "host/HostControls.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -21,6 +23,7 @@ BedrockOptimizerMod::BedrockOptimizerMod() : mSelf(*ll::mod::NativeMod::current(
 
 BedrockOptimizerMod::~BedrockOptimizerMod() {
     stopDiagnosticsWorker();
+    HostControls::instance().shutdown(getSelf().getLogger());
     GraphicsHooks::instance().uninstall(getSelf().getLogger());
 }
 
@@ -135,6 +138,7 @@ bool BedrockOptimizerMod::enable() {
         }
 
         stopDiagnosticsWorker();
+        HostControls::instance().shutdown(logger);
         GraphicsHooks::instance().uninstall(logger);
 
         if (!mConfig.enabled) {
@@ -144,8 +148,8 @@ bool BedrockOptimizerMod::enable() {
         }
 
         if (mSafeModeActive.load(std::memory_order_acquire)) {
-            logger.warn("Safe Mode ACTIVE (reason={}, strikes={}); skipping Layer 1 hooks and "
-                        "workers",
+            logger.warn("Safe Mode ACTIVE (reason={}, strikes={}); skipping Layer 1 hooks, "
+                        "host controls, and workers",
                         toString(mSafeModeDecision.reason), mSafeModeDecision.strikes);
             mEnabled.store(false, std::memory_order_release);
             return true;
@@ -160,12 +164,14 @@ bool BedrockOptimizerMod::enable() {
             GraphicsHooks::instance().install(mConfig, initialProbe, logger);
         const std::string_view effectiveProfile = resolveEffectiveProfile(mConfig.profile);
         const int configuredHostDelayS =
-            (effectiveProfile == "host" && mConfig.host.headless_render_bypass)
+            (effectiveProfile == "host" && mConfig.host.headless_render_bypass &&
+             mConfig.host.trigger_mode == "delay")
                 ? mConfig.host.headless_delay_seconds
                 : 0;
-        logger.info("Layer 1 hooks initialized: profile={} headless={} headless_delay_s={} "
-                    "vulkan={} egl_swap={} gles_draw={} gles_draw_yielded={} hooks={}",
-                    effectiveProfile,
+        logger.info("Layer 1 hooks initialized: profile={} trigger_mode={} headless={} "
+                    "headless_delay_s={} vulkan={} egl_swap={} gles_draw={} gles_draw_yielded={} "
+                    "hooks={}",
+                    effectiveProfile, mConfig.host.trigger_mode,
                     (effectiveProfile == "host" && mConfig.host.headless_render_bypass) ? "on"
                                                                                         : "off",
                     configuredHostDelayS,
@@ -178,9 +184,15 @@ bool BedrockOptimizerMod::enable() {
             logger.info("Layer 1 hook note: {}", installSummary.note);
         }
 
-        // Snapshot immutable values for the unified joinable boot-grace + telemetry worker.
+        // Initialize Host AMOLED Blackout floating button + double-tap-to-wake (host profile only).
+        if (effectiveProfile == "host") {
+            HostControls::instance().initialize(mConfig, logger);
+        }
+
+        // Snapshot immutable values for the unified joinable boot-grace + probe + telemetry worker.
         const OptimizerConfig configSnapshot = mConfig;
         const std::filesystem::path probeReportPath = self.getDataDir() / "probe_report.json";
+        const std::filesystem::path engineProbePath = self.getDataDir() / "engine_probe.json";
         const std::filesystem::path telemetryPath = self.getDataDir() / "telemetry_snapshot.json";
         const int graceSeconds = configSnapshot.safe_mode.boot_grace_seconds;
 
@@ -189,8 +201,8 @@ bool BedrockOptimizerMod::enable() {
             mStopRequested = false;
         }
 
-        mWorkerThread = std::thread([this, configSnapshot, probeReportPath, telemetryPath,
-                                     graceSeconds]() {
+        mWorkerThread = std::thread([this, configSnapshot, probeReportPath, engineProbePath,
+                                     telemetryPath, graceSeconds]() {
             try {
                 auto& workerLogger = getSelf().getLogger();
 
@@ -247,7 +259,8 @@ bool BedrockOptimizerMod::enable() {
                     const std::string_view workerProfile =
                         resolveEffectiveProfile(configSnapshot.profile);
                     const int workerDelayS =
-                        (workerProfile == "host" && configSnapshot.host.headless_render_bypass)
+                        (workerProfile == "host" && configSnapshot.host.headless_render_bypass &&
+                         configSnapshot.host.trigger_mode == "delay")
                             ? configSnapshot.host.headless_delay_seconds
                             : 0;
                     workerLogger.info(
@@ -259,6 +272,19 @@ bool BedrockOptimizerMod::enable() {
                         lateSummary.gles_hooks_yielded ? "true" : "false",
                         workerDelayS,
                         lateSummary.installed_hook_count);
+                }
+
+                // Phase 1.5: Strictly read-only single-pass ARM64 engine xref probe (once).
+                if (configSnapshot.diagnostics.dump_engine_probe) {
+                    bool stopNow = false;
+                    {
+                        std::lock_guard<std::mutex> workerLock(mWorkerMutex);
+                        stopNow = mStopRequested;
+                    }
+                    if (stopNow) {
+                        return;
+                    }
+                    (void)runEngineProbeOnce(postGraceProbe, engineProbePath, workerLogger);
                 }
 
                 if (!configSnapshot.telemetry.enabled) {
@@ -338,6 +364,7 @@ bool BedrockOptimizerMod::disable() {
         auto& logger = self.getLogger();
 
         stopDiagnosticsWorker();
+        HostControls::instance().shutdown(logger);
 
         const bool wasEnabled = mEnabled.exchange(false, std::memory_order_acq_rel);
         if (wasEnabled && mConfig.telemetry.enabled) {
@@ -375,6 +402,7 @@ bool BedrockOptimizerMod::unload() {
         auto& logger = getSelf().getLogger();
 
         stopDiagnosticsWorker();
+        HostControls::instance().shutdown(logger);
         GraphicsHooks::instance().uninstall(logger);
 
         mEnabled.store(false, std::memory_order_release);

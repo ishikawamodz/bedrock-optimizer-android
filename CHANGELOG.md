@@ -4,6 +4,27 @@ All notable changes to Bedrock Optimizer Android are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **Milestone L2A — Host Manual `#000000` AMOLED Blackout Controls, Instant Wake & Zero-Root Read-Only ARM64 Engine Xref Resolver**:
+  - **Config Schema `v4`** with smooth `v1/v2/v3 -> v4` upgrade compatibility:
+    - `host.trigger_mode` (`"manual"` default, or `"delay"`): Keeps menus and worlds 100% visible until explicitly toggled via the AMOLED Blackout button (`"manual"`), or preserves the L1.1 `headless_delay_seconds` countdown (`"delay"`).
+    - `host.double_tap_to_wake` (default `true`), `host.double_tap_window_ms` (default `400`, clamped `[150, 1000]`), and `host.show_blackout_button` (default `true`).
+    - `diagnostics.dump_engine_probe` (default `true`): Runs the read-only ARM64 xref probe once after boot grace and writes `data/engine_probe.json`.
+  - **Floating AMOLED Blackout Button & Double-Tap-to-Wake (`src/host/HostControls`, `core/DoubleTapDetector`)**:
+    - Registers an enabled parent ModMenu module (`bedrock_optimizer.host_blackout`) with an in-drawer toggle and a Click-behavior floating button (`OLED`) via verified `<pl/ModMenu.hpp>` APIs so the button never desyncs after double-tap wake.
+    - Registers a `<pl/Input.hpp>` touch listener strictly gated behind `std::atomic<bool> mInputActive{false}` that never consumes normal gameplay touches when blackout is off and wakes instantly on a primary-pointer double-tap (`<= 120 px`).
+  - **Race-Free Instant Wake Pacer Interrupt & Clean Telemetry Transition Reset (`GraphicsHooks`, `FrameTelemetry`)**:
+    - Exiting blackout interrupts `mPacerCv` via a pre-captured `mWakeEpoch` (`< 1 ms` wake) and calls `FrameTelemetry::resetSamplesOnly()` to clear stale host-cadence frametime deltas while preserving cumulative presents and skipped draw totals.
+    - Added `host_trigger_mode` and `manual_blackout_requested` to `TelemetrySnapshot`, `telemetry_snapshot.json`, and `logcat` summaries.
+  - **Zero-Root Read-Only Single-Pass ARM64 `ADRP+ADD` Engine Xref Resolver (`core/Arm64XrefResolver`, `src/engine/EngineProbeRunner`)**:
+    - Maps `libminecraftpe.so` read-only via `O_RDONLY` + `mmap(PROT_READ, MAP_PRIVATE)` with RAII `munmap`/`close` (zero `libminecraftpe.so` hooks or hardcoded offsets), scans `.rodata` + `.text` in a single pass with per-register clobber invalidation, resolves `ADRP+ADD` (including `sh=1`) and `ADR` xrefs, walks backward for AArch64 Clang/LLVM function prologues, performs bounded keyword string discovery, and writes `data/engine_probe.json` atomically.
+  - **Expanded Host CTest Suite (8/8)**: Added `test_double_tap_detector` and `test_arm64_xref_resolver` plus v4 config, manual/delay policy, and transition telemetry reset tests.
+
+### Changed
+- Updated `preloader-android` `FetchContent` pin in `CMakeLists.txt` to LeviLauncher `v1.7.8`'s exact submodule commit `cc08b40a31471d3e2dedb267f5f17b28da2b0604` (SHA256-verified archive) to match `pl::modmenu::ModuleInfo`'s `onKeybind` ABI layout.
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

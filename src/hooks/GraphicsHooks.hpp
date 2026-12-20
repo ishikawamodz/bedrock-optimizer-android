@@ -52,6 +52,10 @@ class GraphicsHooks {
 
     void uninstall(pl::log::Logger& logger) noexcept;
 
+    void setManualBlackout(bool enabled) noexcept;
+    [[nodiscard]] bool isManualBlackoutActive() const noexcept;
+    [[nodiscard]] bool isHeadlessBypassEngaged() const noexcept;
+
     [[nodiscard]] bool hasAnyBackendHooks() const noexcept;
     [[nodiscard]] bool isVulkanActive() const noexcept;
     [[nodiscard]] bool isGlesActive() const noexcept;
@@ -70,7 +74,7 @@ class GraphicsHooks {
     void installGlesHooksLocked(const MapsProbeResult& probe, pl::log::Logger& logger);
     void syncTelemetryContextLocked();
 
-    int64_t paceCurrentFrame(int targetFps, bool preciseSpin) noexcept;
+    int64_t paceCurrentFrame(int targetFps, bool preciseSpin, uint64_t wakeEpoch) noexcept;
     FrameAction advanceFrameActionForPresent(uint64_t& outCompletedPresentIdx) noexcept;
 
     static int64_t monotonicNowNs() noexcept;
@@ -80,6 +84,8 @@ class GraphicsHooks {
 
     std::atomic<bool> mHooksActive{false};
     std::atomic<bool> mStopRequested{false};
+    std::atomic<bool> mManualBlackoutRequested{false};
+    std::atomic<bool> mHeadlessBypassEngaged{false};
     std::atomic<bool> mBypassDrawsActive{false};
     std::atomic<bool> mBlackoutClearActive{false};
     std::atomic<bool> mCurrentFrameIsPreview{false};
@@ -95,6 +101,7 @@ class GraphicsHooks {
     std::atomic<int> mInFlightDetours{0};
     std::atomic<uint64_t> mPresentCounter{0};
     std::atomic<int64_t> mFirstEligiblePresentNs{0};
+    std::atomic<uint64_t> mWakeEpoch{0};
 
     // Immutable-while-active policy snapshot read under mPolicyMutex or atomics.
     mutable std::mutex mPolicyMutex;

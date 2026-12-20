@@ -32,6 +32,8 @@ struct TelemetrySnapshot {
     std::string effective_profile{"client"};
     bool headless_active = false;
     int headless_delay_remaining_seconds = 0;
+    bool manual_blackout_requested = false;
+    std::string host_trigger_mode{"manual"};
     bool gles_hooks_yielded = false;
     bool vulkan_hooks_active = false;
     bool gles_hooks_active = false;
@@ -49,10 +51,14 @@ class FrameTelemetry {
                            bool vulkanHooksActive,
                            bool eglSwapHookActive,
                            bool glesDrawHooksActive,
-                           int headlessDelayRemainingSeconds = 0);
+                           int headlessDelayRemainingSeconds = 0,
+                           bool manualBlackoutRequested = false,
+                           std::string_view hostTriggerMode = "manual");
 
     void setHeadlessActive(bool active) noexcept;
     void setHeadlessState(bool active, int delayRemainingSeconds) noexcept;
+    void setHostControlState(bool manualBlackoutRequested,
+                             std::string_view hostTriggerMode) noexcept;
 
     // Zero per-frame heap allocations; safe to call from the active render thread.
     void recordPresent(int64_t monotonicNowNs,
@@ -63,6 +69,10 @@ class FrameTelemetry {
 
     void recordSkippedDrawCall(uint64_t count = 1) noexcept;
 
+    // Clears rolling frametime ring buffer and mHasLastPresent on blackout enter/exit
+    // transitions while preserving cumulative present/draw counters and runtime context.
+    void resetSamplesOnly() noexcept;
+
     void reset();
 
     [[nodiscard]] TelemetrySnapshot snapshot() const;
@@ -70,6 +80,7 @@ class FrameTelemetry {
   private:
     static constexpr std::size_t kMaxThreadNameLen = 31;
     static constexpr std::size_t kMaxProfileLen = 15;
+    static constexpr std::size_t kMaxTriggerModeLen = 15;
 
     std::atomic<uint64_t> mTotalPresents{0};
     std::atomic<uint64_t> mSkippedDrawCalls{0};
@@ -77,6 +88,7 @@ class FrameTelemetry {
     std::atomic<int64_t> mTotalPacedWaitNs{0};
     std::atomic<bool> mHeadlessActive{false};
     std::atomic<int> mHeadlessDelayRemainingSeconds{0};
+    std::atomic<bool> mManualBlackoutRequested{false};
 
     mutable std::mutex mMutex;
     std::array<int64_t, kTelemetryRingCapacity> mFrameDeltasNs{};
@@ -88,6 +100,7 @@ class FrameTelemetry {
     GraphicsBackend mActiveBackend = GraphicsBackend::Unknown;
     std::array<char, kMaxThreadNameLen + 1> mRenderThreadName{};
     std::array<char, kMaxProfileLen + 1> mEffectiveProfile{'c', 'l', 'i', 'e', 'n', 't', '\0'};
+    std::array<char, kMaxTriggerModeLen + 1> mHostTriggerMode{'m', 'a', 'n', 'u', 'a', 'l', '\0'};
     bool mGlesHooksYielded = false;
     bool mVulkanHooksActive = false;
     bool mEglSwapHookActive = false;

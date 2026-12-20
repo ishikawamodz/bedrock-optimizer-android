@@ -114,9 +114,31 @@ template <> struct pl::config::Schema<bo::HostConfig> {
         if (name == "headless_delay_seconds") {
             return bo::detail::makeFieldSchema(
                 "Headless Startup Delay (s)",
-                "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage, keeping menus and world loading responsive (0-300s).",
+                "Seconds after first eligible game present before host headless draw bypass and #000000 blackout engage in delay trigger mode, keeping menus and world loading responsive (0-300s).",
                 static_cast<double>(bo::kMinHostHeadlessDelaySeconds),
                 static_cast<double>(bo::kMaxHostHeadlessDelaySeconds));
+        }
+        if (name == "trigger_mode") {
+            return bo::detail::makeFieldSchema(
+                "Blackout Trigger Mode",
+                "Controls when Host AMOLED blackout engages: 'manual' keeps menus/world 100% visible until you tap the AMOLED Blackout button; 'delay' auto-engages after headless_delay_seconds.");
+        }
+        if (name == "double_tap_to_wake") {
+            return bo::detail::makeFieldSchema(
+                "Double-Tap to Wake",
+                "Double-tap anywhere on screen while Host AMOLED blackout is active to instantly wake rendering and restore the menu.");
+        }
+        if (name == "double_tap_window_ms") {
+            return bo::detail::makeFieldSchema(
+                "Double-Tap Window (ms)",
+                "Maximum interval in milliseconds between two taps to trigger wake from AMOLED blackout (150-1000 ms).",
+                static_cast<double>(bo::kMinHostDoubleTapWindowMs),
+                static_cast<double>(bo::kMaxHostDoubleTapWindowMs));
+        }
+        if (name == "show_blackout_button") {
+            return bo::detail::makeFieldSchema(
+                "Show AMOLED Blackout Button",
+                "Register the LeviLauncher floating AMOLED Blackout button and ModMenu toggle when running in host profile.");
         }
         return {};
     }
@@ -154,7 +176,7 @@ template <> struct pl::config::Schema<bo::TelemetryConfig> {
 template <> struct pl::config::Schema<bo::DiagnosticsConfig> {
     static constexpr std::string_view title = "Diagnostics";
     static constexpr std::string_view description =
-        "Read-only startup diagnostics for graphics backend and co-loaded mod detection.";
+        "Read-only startup diagnostics for graphics backend, co-loaded mods, and ARM64 engine anchor discovery.";
 
     static constexpr FieldSchema field(std::string_view name) {
         if (name == "log_graphics_probe") {
@@ -171,6 +193,11 @@ template <> struct pl::config::Schema<bo::DiagnosticsConfig> {
             return bo::detail::makeFieldSchema(
                 "Dump Probe Report",
                 "Write a post-grace JSON diagnostics snapshot to data/probe_report.json.");
+        }
+        if (name == "dump_engine_probe") {
+            return bo::detail::makeFieldSchema(
+                "Dump Engine Probe",
+                "Run a read-only single-pass ARM64 ADRP+ADD xref scan of libminecraftpe.so once after boot grace and write data/engine_probe.json (zero hooks, zero root).");
         }
         return {};
     }
