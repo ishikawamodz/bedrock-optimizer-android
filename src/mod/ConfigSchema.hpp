@@ -48,7 +48,97 @@ template <> struct pl::config::Schema<bo::SafeModeConfig> {
         if (name == "force_safe_mode") {
             return bo::detail::makeFieldSchema(
                 "Force Safe Mode",
-                "Keep the mod in diagnostic-free Safe Mode on every launch.");
+                "Keep the mod in hook-free Safe Mode on every launch.");
+        }
+        if (name == "reset_strikes_now") {
+            return bo::detail::makeFieldSchema(
+                "Reset Boot Strikes Now",
+                "One-shot non-root trigger that clears Safe Mode boot strikes on next launch and resets itself to false.");
+        }
+        return {};
+    }
+};
+
+template <> struct pl::config::Schema<bo::ClientConfig> {
+    static constexpr std::string_view title = "Client Pacing";
+    static constexpr std::string_view description =
+        "Frame pacing settings active in client/auto profile.";
+
+    static constexpr FieldSchema field(std::string_view name) {
+        if (name == "target_fps") {
+            return bo::detail::makeFieldSchema(
+                "Target FPS",
+                "Client frame cap in FPS (0 = uncapped; non-zero clamped to 20-120).",
+                0.0,
+                static_cast<double>(bo::kMaxClientTargetFps));
+        }
+        if (name == "precise_pacing") {
+            return bo::detail::makeFieldSchema(
+                "Precise Pacing",
+                "Use a short sub-millisecond spin finish for tighter frametime stability when Target FPS is active.");
+        }
+        return {};
+    }
+};
+
+template <> struct pl::config::Schema<bo::HostConfig> {
+    static constexpr std::string_view title = "Host Headless Mode";
+    static constexpr std::string_view description =
+        "ANR-safe headless GPU draw bypass and AMOLED blackout settings active only when profile is host.";
+
+    static constexpr FieldSchema field(std::string_view name) {
+        if (name == "headless_render_bypass") {
+            return bo::detail::makeFieldSchema(
+                "Headless Render Bypass",
+                "Skip Minecraft draw calls on the game render thread in host profile while keeping presents and ANR heartbeats alive.");
+        }
+        if (name == "blackout_clear") {
+            return bo::detail::makeFieldSchema(
+                "AMOLED Blackout Clear",
+                "Clear color buffer to pure #000000 black when bypassing draw calls in host profile.");
+        }
+        if (name == "max_present_fps") {
+            return bo::detail::makeFieldSchema(
+                "Max Present FPS",
+                "ANR-safe present cadence in host headless mode (clamped 4-30 FPS).",
+                static_cast<double>(bo::kMinHostMaxPresentFps),
+                static_cast<double>(bo::kMaxHostMaxPresentFps));
+        }
+        if (name == "render_every_n_frames") {
+            return bo::detail::makeFieldSchema(
+                "Render Every N Frames",
+                "Render 1 live preview frame every N presents for scrcpy inspection (0 = pure blackout).",
+                static_cast<double>(bo::kMinHostRenderEveryN),
+                static_cast<double>(bo::kMaxHostRenderEveryN));
+        }
+        return {};
+    }
+};
+
+template <> struct pl::config::Schema<bo::TelemetryConfig> {
+    static constexpr std::string_view title = "Frame Telemetry";
+    static constexpr std::string_view description =
+        "Rolling frametime statistics, active backend reporting, and periodic snapshot export.";
+
+    static constexpr FieldSchema field(std::string_view name) {
+        if (name == "enabled") {
+            return bo::detail::makeFieldSchema(
+                "Telemetry Enabled",
+                "Enable periodic telemetry_snapshot.json writes and logcat FPS summaries.");
+        }
+        if (name == "snapshot_interval_seconds") {
+            return bo::detail::makeFieldSchema(
+                "Snapshot Interval (s)",
+                "Seconds between atomic data/telemetry_snapshot.json writes.",
+                static_cast<double>(bo::kMinTelemetrySnapshotIntervalSeconds),
+                static_cast<double>(bo::kMaxTelemetrySnapshotIntervalSeconds));
+        }
+        if (name == "log_summary_interval_seconds") {
+            return bo::detail::makeFieldSchema(
+                "Log Summary Interval (s)",
+                "Seconds between concise telemetry summary lines in logcat.",
+                static_cast<double>(bo::kMinTelemetryLogSummaryIntervalSeconds),
+                static_cast<double>(bo::kMaxTelemetryLogSummaryIntervalSeconds));
         }
         return {};
     }
@@ -88,12 +178,12 @@ template <> struct pl::config::Schema<bo::CoexistenceConfig> {
         if (name == "yield_to_sodium_plus") {
             return bo::detail::makeFieldSchema(
                 "Yield to Sodium+",
-                "Yield future OpenGL ES graphics hooks when Sodium+ is detected.");
+                "Yield OpenGL ES/EGL graphics hooks when Sodium+ is detected.");
         }
         if (name == "yield_to_bedrock_tools") {
             return bo::detail::makeFieldSchema(
                 "Yield to BedrockTools",
-                "Yield future OpenGL ES graphics hooks when BedrockTools is detected.");
+                "Yield OpenGL ES/EGL graphics hooks when BedrockTools is detected.");
         }
         return {};
     }
@@ -127,6 +217,21 @@ template <> struct pl::config::Schema<bo::OptimizerConfig> {
             return bo::detail::makeFieldSchema(
                 "Safe Mode",
                 "Boot-grace crash protection that automatically disables runtime work after repeated early crashes.");
+        }
+        if (name == "client") {
+            return bo::detail::makeFieldSchema(
+                "Client Pacing",
+                "Frame pacing settings active in client/auto profile.");
+        }
+        if (name == "host") {
+            return bo::detail::makeFieldSchema(
+                "Host Headless Mode",
+                "ANR-safe headless GPU draw bypass and AMOLED blackout settings active only when profile is host.");
+        }
+        if (name == "telemetry") {
+            return bo::detail::makeFieldSchema(
+                "Frame Telemetry",
+                "Rolling frametime statistics, active backend reporting, and periodic snapshot export.");
         }
         if (name == "diagnostics") {
             return bo::detail::makeFieldSchema(

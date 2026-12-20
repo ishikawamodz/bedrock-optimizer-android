@@ -35,7 +35,7 @@ class BedrockOptimizerMod {
   private:
     void logProbeResult(const MapsProbeResult& result, const OptimizerConfig& config,
                         const char* stageLabel) const;
-    void stopBootGraceWorker() noexcept;
+    void stopDiagnosticsWorker() noexcept;
 
     ll::mod::NativeMod& mSelf;
     OptimizerConfig mConfig{};
@@ -48,10 +48,10 @@ class BedrockOptimizerMod {
     std::atomic<bool> mSafeModeActive{false};
 
     std::mutex mLifecycleMutex;
-    std::mutex mBootGraceMutex;
-    std::condition_variable mBootGraceCv;
+    std::mutex mWorkerMutex;
+    std::condition_variable mWorkerCv;
     bool mStopRequested{false};
-    std::thread mBootGraceThread;
+    std::thread mWorkerThread;
 };
 
 } // namespace bo

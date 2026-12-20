@@ -4,6 +4,30 @@ All notable changes to Bedrock Optimizer Android are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Milestone L1 — Layer 1 Dual Vulkan/GLES Hooks, Frame Telemetry, Hybrid Pacer & Host Headless Mode**:
+  - **Config Schema `v2`** with smooth `v1 -> v2` upgrade compatibility:
+    - `safe_mode.reset_strikes_now`: One-shot non-root Safe Mode boot-strike reset trigger (clears `safe_mode_state.json` on launch and resets itself to `false`).
+    - `client` (`target_fps`, `precise_pacing`): Client hybrid frame pacer (`0` uncapped or clamped `[20, 120]` with optional sub-ms spin finish).
+    - `host` (`headless_render_bypass`, `blackout_clear`, `max_present_fps`, `render_every_n_frames`): ANR-safe headless draw bypass, `#000000` AMOLED blackout clear, `[4, 30]` FPS present cadence, and optional periodic `scrcpy` preview frames.
+    - `telemetry` (`enabled`, `snapshot_interval_seconds`, `log_summary_interval_seconds`): Periodic atomic `data/telemetry_snapshot.json` snapshots and concise `logcat` telemetry summaries.
+  - **Portable Core Modules (`core/`)**:
+    - `FrameTelemetry`: Thread-safe, zero-allocation 240-sample rolling ring buffer computing `avg_fps`, `one_percent_low_fps`, `avg_frame_ms`, `p95_frame_ms`, `p99_frame_ms`, `max_frame_ms`, skipped draw counts, preview frame counts, active backend, and render thread name.
+    - `FramePacer`: Deterministic drift-free frame pacer with stall reset (`> 2 * frame_interval`) and hard `250 ms` maximum single-frame wait invariant.
+    - `HeadlessPolicy`: Deterministic thread eligibility filter rejecting Android main UI (`tid == pid`) and HWUI (`"RenderThread"`) plus host frame action selection.
+    - `SafeModeController::resetStrikesManually(...)`: Atomic non-root Safe Mode strike reset helper.
+  - **Dynamic Layer 1 Graphics Hook Engine (`src/hooks/GraphicsHooks`)**:
+    - Uses verified `preloader-android` `0.2.3` public `<pl/memory/Hook.hpp>` (`pl::memory::hook` / `pl::memory::unhook` / `HookHandle`) and dynamic `dlopen(RTLD_NOLOAD | RTLD_LAZY)` + `dlsym` resolution with zero `DT_NEEDED` graphics dependencies and zero `libminecraftpe.so` hooks or offsets.
+    - **Vulkan**: Intercepts `vkGetDeviceProcAddr`, `vkGetInstanceProcAddr`, and exported `vkQueuePresentKHR`; wraps `vkQueuePresentKHR`, `vkCmdDraw*`, `vkCreateRenderPass*`, `vkDestroyRenderPass`, and `vkCmdBeginRenderPass*`. Tracks `VkRenderPass -> hasColorAttachment` and checks `VK_SUBPASS_CONTENTS_INLINE` before issuing `vkCmdClearAttachments`.
+    - **OpenGL ES / EGL**: Yields all EGL/GLES hooks automatically when `coexistence.yield_gles_hooks` is active (e.g., `libbedrock_sodium.so`), while allowing Vulkan hooks to attach cleanly. Performs full 4-state GL save/restore (`GL_DRAW_FRAMEBUFFER_BINDING`, `GL_COLOR_CLEAR_VALUE`, `GL_COLOR_WRITEMASK`, `GL_SCISSOR_TEST`) around FBO 0 `#000000` clears.
+    - **ANR-Safe Pacing & Unified Worker**: Slices pacing waits `<= 20 ms` with CV wakeup on shutdown, performs one-time idempotent post-grace late-attach if graphics libraries load lazily, and uses a single joinable CV-cancellable diagnostics worker thread.
+  - **Expanded Host CTest Suite (6/6)**: Added `test_frame_telemetry`, `test_frame_pacer`, and `test_headless_policy`, plus v2 config and manual Safe Mode reset coverage.
+
+### Changed
+- `scripts/package.sh` now derives `MOD_VERSION` directly from `CMakeLists.txt` and enforces `AArch64`, 16 KB `PT_LOAD` alignment on every `LOAD` segment, `PLGetModRegistration` export, zero graphics/`libminecraftpe.so` `DT_NEEDED` entries, and dynamic symbol hygiene.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
