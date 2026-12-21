@@ -27,6 +27,28 @@ object MinecraftRuntimePreparer {
         val skippedIncompatibleMods: List<String> = emptyList()
     )
 
+    internal data class NativeLibraryLoadStep(
+        val name: String,
+        val progress: Int,
+        val required: Boolean,
+        val optionalInCache: Boolean = false
+    )
+
+    internal fun mallocRedirectLibrarySequence(): List<NativeLibraryLoadStep> {
+        // Preload maesdk and PlayFabMultiplayer BEFORE MallocRedirect so libmaesdk.so's
+        // .init_array runs before libMallocRedirect.so enters libminecraftpe.so's dlopen
+        // group (prevents Scudo pointer-tag mismatch SIGABRT on 1.26.70+).
+        return listOf(
+            NativeLibraryLoadStep("maesdk", 52, required = true),
+            NativeLibraryLoadStep("PlayFabMultiplayer", 54, required = true),
+            NativeLibraryLoadStep("MallocRedirect", 56, required = false, optionalInCache = true),
+            NativeLibraryLoadStep("fmod", 60, required = true),
+            NativeLibraryLoadStep("MediaDecoders_Android", 64, required = true),
+            NativeLibraryLoadStep("HttpClient.Android", 68, required = true),
+            NativeLibraryLoadStep("minecraftpe", 72, required = true)
+        )
+    }
+
     private data class NativeModLoadResult(
         val skippedIncompatibleMods: List<String>,
         val loadedModIds: Set<String>
@@ -305,16 +327,15 @@ object MinecraftRuntimePreparer {
 
         if (gameManager.shouldLoadMallocRedirect()) {
             trace.mark("Minecraft native library sequence started", "1.26.70+ clean-room per-library loader")
-            if (gameManager.resolveLibraryPath("MallocRedirect") != null) {
-                loadLibrary(gameManager, "MallocRedirect", 56, false, listener, trace)
-            } else {
-                listener.onLog("Skipped optional native library: libMallocRedirect.so (not present)")
-                trace.mark("Native library load skipped", "libMallocRedirect.so not present in extracted cache")
+            for (step in mallocRedirectLibrarySequence()) {
+                if (step.optionalInCache && gameManager.resolveLibraryPath(step.name) == null) {
+                    val fileName = toLibraryFileName(step.name)
+                    listener.onLog("Skipped optional native library: $fileName (not present)")
+                    trace.mark("Native library load skipped", "$fileName not present in extracted cache")
+                    continue
+                }
+                loadLibrary(gameManager, step.name, step.progress, step.required, listener, trace)
             }
-            loadLibrary(gameManager, "fmod", 60, true, listener, trace)
-            loadLibrary(gameManager, "MediaDecoders_Android", 64, true, listener, trace)
-            loadLibrary(gameManager, "HttpClient.Android", 68, true, listener, trace)
-            loadLibrary(gameManager, "minecraftpe", 72, true, listener, trace)
             trace.mark("Minecraft native library sequence finished", "1.26.70+ clean-room per-library loader")
             trace.mark("Minecraft library loading finished")
             return
