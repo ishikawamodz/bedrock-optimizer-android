@@ -22,9 +22,34 @@ HOST_BUILD_DIR="${REPO_ROOT}/build-host-config"
 ANDROID_BUILD_DIR="${REPO_ROOT}/build-${ANDROID_ABI}"
 DIST_DIR="${REPO_ROOT}/dist"
 
+STAGE_LAUNCHER=0
+
 die() {
     echo "ERROR: $*" >&2
     exit 1
+}
+
+usage() {
+    echo "Usage: $0 [--stage-launcher]"
+}
+
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --stage-launcher)
+                STAGE_LAUNCHER=1
+                shift
+                ;;
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            *)
+                usage >&2
+                die "Unknown argument: $1"
+                ;;
+        esac
+    done
 }
 
 require_cmd() {
@@ -80,7 +105,67 @@ resolve_readelf() {
     die "Neither llvm-readelf nor readelf found to verify AArch64 ELF output."
 }
 
+package_profile_levipack() {
+    local profile="$1"
+    local built_so="$2"
+    local manifest_json="$3"
+    local cfg_dir="$4"
+    local out_pack="$5"
+
+    local stage_root="${ANDROID_BUILD_DIR}/package-${profile}"
+    local stage_mod="${stage_root}/${MOD_ID}"
+
+    rm -rf "${stage_root}"
+    mkdir -p "${stage_mod}/config"
+    cp -f "${built_so}" "${stage_mod}/lib${MOD_ID}.so"
+    cp -f "${manifest_json}" "${stage_mod}/manifest.json"
+    cp -f "${cfg_dir}/config.json" "${stage_mod}/config/config.json"
+    cp -f "${cfg_dir}/config.schema.json" "${stage_mod}/config/config.schema.json"
+
+    rm -f "${out_pack}"
+    cmake -E chdir "${stage_root}" cmake -E tar "cf" "${out_pack}" --format=zip "${MOD_ID}"
+
+    # Verify exact .levipack internal layout and embedded profile match expectations.
+    local zip_listing
+    zip_listing="$(unzip -Z1 "${out_pack}")"
+    for required_entry in \
+        "${MOD_ID}/lib${MOD_ID}.so" \
+        "${MOD_ID}/manifest.json" \
+        "${MOD_ID}/config/config.json" \
+        "${MOD_ID}/config/config.schema.json"; do
+        if ! grep -Fxq "${required_entry}" <<< "${zip_listing}"; then
+            echo "${zip_listing}" >&2
+            die "Missing expected .levipack entry (${profile}): ${required_entry}"
+        fi
+    done
+
+    local embedded_profile
+    embedded_profile="$(unzip -p "${out_pack}" "${MOD_ID}/config/config.json" | sed -nE 's/^[[:space:]]*"profile"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+    if [[ "${embedded_profile}" != "${profile}" ]]; then
+        die "Embedded profile mismatch in ${out_pack}: expected '${profile}', got '${embedded_profile}'"
+    fi
+}
+
+stage_launcher_flavor() {
+    local profile="$1"
+    local built_so="$2"
+    local manifest_json="$3"
+    local cfg_dir="$4"
+    local dst_dir="${REPO_ROOT}/launcher/app/src/${profile}/assets/bundled_mod"
+
+    rm -rf "${dst_dir}"
+    mkdir -p "${dst_dir}/config"
+    cp -f "${built_so}" "${dst_dir}/lib${MOD_ID}.so"
+    cp -f "${manifest_json}" "${dst_dir}/manifest.json"
+    cp -f "${cfg_dir}/config.json" "${dst_dir}/config/config.json"
+    cp -f "${cfg_dir}/config.schema.json" "${dst_dir}/config/config.schema.json"
+
+    echo "    Staged ${profile} bundled mod assets -> ${dst_dir}"
+}
+
 main() {
+    parse_args "$@"
+
     require_cmd cmake
     require_cmd ninja
     require_cmd sha256sum
@@ -92,17 +177,27 @@ main() {
     [[ -f "${toolchain_file}" ]] || die "Missing CMake Android toolchain file: ${toolchain_file}"
 
     echo "==> Using Android NDK: ${ndk_home}"
-    echo "==> Packaging ${MOD_ID} v${MOD_VERSION} (${ANDROID_ABI})"
+    echo "==> Packaging ${MOD_ID} v${MOD_VERSION} (${ANDROID_ABI}, profiles: client + host)"
 
-    echo "==> [1/4] Building host config_generator and emitting canonical config files..."
+    echo "==> [1/4] Building host config_generator and emitting client + host canonical configs..."
     cmake -S "${REPO_ROOT}" -B "${HOST_BUILD_DIR}" -G Ninja \
         -DBO_BUILD_HOST_TESTS=ON \
         -DBO_BUILD_ANDROID_MOD=OFF
-    cmake --build "${HOST_BUILD_DIR}" --target levi_generate_config
+    cmake --build "${HOST_BUILD_DIR}" --target config_generator
 
-    local generated_config_dir="${HOST_BUILD_DIR}/generated-config"
-    [[ -f "${generated_config_dir}/config.json" ]] || die "Missing generated config.json"
-    [[ -f "${generated_config_dir}/config.schema.json" ]] || die "Missing generated config.schema.json"
+    local config_gen_bin="${HOST_BUILD_DIR}/config_generator"
+    [[ -x "${config_gen_bin}" ]] || die "Missing built config_generator binary: ${config_gen_bin}"
+
+    local client_config_dir="${HOST_BUILD_DIR}/generated-config-client"
+    local host_config_dir="${HOST_BUILD_DIR}/generated-config-host"
+    rm -rf "${client_config_dir}" "${host_config_dir}"
+    "${config_gen_bin}" "${client_config_dir}" --profile client
+    "${config_gen_bin}" "${host_config_dir}" --profile host
+
+    for cfg_dir in "${client_config_dir}" "${host_config_dir}"; do
+        [[ -f "${cfg_dir}/config.json" ]] || die "Missing generated config.json in ${cfg_dir}"
+        [[ -f "${cfg_dir}/config.schema.json" ]] || die "Missing generated config.schema.json in ${cfg_dir}"
+    done
 
     echo "==> [2/4] Configuring and building Android ${ANDROID_ABI} (${ANDROID_PLATFORM}, ${ANDROID_STL})..."
     cmake -S "${REPO_ROOT}" -B "${ANDROID_BUILD_DIR}" -G Ninja \
@@ -113,13 +208,13 @@ main() {
         -DCMAKE_BUILD_TYPE=Release \
         -DBO_BUILD_HOST_TESTS=OFF \
         -DBO_BUILD_ANDROID_MOD=ON \
-        -DLEVI_PACKAGE_CONFIG_DIR="${generated_config_dir}"
+        -DLEVI_PACKAGE_CONFIG_DIR="${client_config_dir}"
     cmake --build "${ANDROID_BUILD_DIR}" --target levi_package
 
     local built_so="${ANDROID_BUILD_DIR}/lib${MOD_ID}.so"
-    local built_pack="${ANDROID_BUILD_DIR}/${MOD_ID}-${MOD_VERSION}-${ANDROID_ABI}.levipack"
+    local built_manifest="${ANDROID_BUILD_DIR}/manifest.json"
     [[ -f "${built_so}" ]] || die "Expected built library not found: ${built_so}"
-    [[ -f "${built_pack}" ]] || die "Expected .levipack not found: ${built_pack}"
+    [[ -f "${built_manifest}" ]] || die "Expected generated manifest.json not found: ${built_manifest}"
 
     echo "==> [3/4] Verifying AArch64 ELF architecture, 16 KB alignment, exports, and L1 guardrails..."
     local readelf_bin
@@ -162,33 +257,31 @@ main() {
         die "Forbidden direct graphics/hook/game symbol detected in dynamic symbol table: ${built_so}"
     fi
 
-    echo "==> [4/4] Staging .levipack and SHA256SUMS.txt into dist/..."
+    echo "==> [4/4] Staging dual client + host .levipack archives and SHA256SUMS.txt into dist/..."
     mkdir -p "${DIST_DIR}"
-    rm -f "${DIST_DIR}/${MOD_ID}-"*"-${ANDROID_ABI}.levipack"
-    local dist_pack="${DIST_DIR}/${MOD_ID}-${MOD_VERSION}-${ANDROID_ABI}.levipack"
-    cp -f "${built_pack}" "${dist_pack}"
+    rm -f "${DIST_DIR}/${MOD_ID}-"*"-${ANDROID_ABI}"*.levipack
 
-    # Verify exact .levipack internal layout matches LeviLauncher expectations.
-    local zip_listing
-    zip_listing="$(unzip -Z1 "${dist_pack}")"
-    for required_entry in \
-        "${MOD_ID}/lib${MOD_ID}.so" \
-        "${MOD_ID}/manifest.json" \
-        "${MOD_ID}/config/config.json" \
-        "${MOD_ID}/config/config.schema.json"; do
-        if ! grep -Fxq "${required_entry}" <<< "${zip_listing}"; then
-            echo "${zip_listing}" >&2
-            die "Missing expected .levipack entry: ${required_entry}"
-        fi
-    done
+    local dist_client_pack="${DIST_DIR}/${MOD_ID}-${MOD_VERSION}-${ANDROID_ABI}-client.levipack"
+    local dist_host_pack="${DIST_DIR}/${MOD_ID}-${MOD_VERSION}-${ANDROID_ABI}-host.levipack"
+
+    package_profile_levipack "client" "${built_so}" "${built_manifest}" "${client_config_dir}" "${dist_client_pack}"
+    package_profile_levipack "host" "${built_so}" "${built_manifest}" "${host_config_dir}" "${dist_host_pack}"
 
     (
         cd "${DIST_DIR}"
-        sha256sum "$(basename "${dist_pack}")" > SHA256SUMS.txt
+        sha256sum "$(basename "${dist_client_pack}")" "$(basename "${dist_host_pack}")" > SHA256SUMS.txt
         sha256sum -c SHA256SUMS.txt
     )
 
-    echo "==> Packaging complete: ${dist_pack}"
+    if [[ "${STAGE_LAUNCHER}" -eq 1 ]]; then
+        echo "==> Staging bundled_mod assets into launcher/app/src/{client,host}/assets/bundled_mod/..."
+        stage_launcher_flavor "client" "${built_so}" "${built_manifest}" "${client_config_dir}"
+        stage_launcher_flavor "host" "${built_so}" "${built_manifest}" "${host_config_dir}"
+    fi
+
+    echo "==> Packaging complete:"
+    echo "    - ${dist_client_pack}"
+    echo "    - ${dist_host_pack}"
 }
 
 main "$@"

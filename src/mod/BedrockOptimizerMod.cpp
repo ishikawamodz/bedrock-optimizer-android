@@ -364,7 +364,6 @@ bool BedrockOptimizerMod::disable() {
         auto& logger = self.getLogger();
 
         stopDiagnosticsWorker();
-        HostControls::instance().shutdown(logger);
 
         const bool wasEnabled = mEnabled.exchange(false, std::memory_order_acq_rel);
         if (wasEnabled && mConfig.telemetry.enabled) {
@@ -376,6 +375,7 @@ bool BedrockOptimizerMod::disable() {
             }
         }
 
+        HostControls::instance().shutdown(logger);
         GraphicsHooks::instance().uninstall(logger);
 
         if (wasEnabled && mSafeMode.has_value()) {

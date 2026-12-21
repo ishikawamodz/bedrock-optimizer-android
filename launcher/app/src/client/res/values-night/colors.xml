@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Client Edition (Dark): Emerald / Cyan dark branding -->
+    <color name="primary">#10B981</color>
+    <color name="on_primary">#002019</color>
+    <color name="secondary">#22D3EE</color>
+    <color name="on_secondary">#001F24</color>
+    <color name="primary_container">#0D332B</color>
+    <color name="on_primary_container">#34D399</color>
+    <color name="tertiary">#38BDF8</color>
+    <color name="background">#050A09</color>
+    <color name="surface">#0F1716</color>
+    <color name="surface_variant">#162220</color>
+    <color name="on_surface_variant">#34D399</color>
+    <color name="glow_green">#34D399</color>
+    <color name="glow_cyan">#22D3EE</color>
+    <color name="accent_text">#34D399</color>
+    <color name="ui_heading">#10B981</color>
+    <color name="bo_edition_badge_bg">#2610B981</color>
+    <color name="bo_edition_badge_text">#34D399</color>
+</resources>

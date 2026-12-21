@@ -4,11 +4,17 @@ Copyright 2026 ishikawamodz
 This product is licensed under the Apache License, Version 2.0.
 All original source code in this repository is written clean-room under Apache-2.0.
 
-Upstream SDK, Platform & Reference Attributions:
-- LiteLDev/preloader-android (pinned tag 0.2.3, public include/pl/ SDK headers and runtime library)
-  https://github.com/LiteLDev/preloader-android
-- LiteLDev/LeviLauncher-Android (v1.7.8 manifest and .levipack packaging specification reference)
-  https://github.com/LiteLDev/LeviLauncher-Android
+Upstream Launcher, SDK, Platform & Submodule Attributions:
+- LiteLDev/LeviLauncher-Android (v1.7.8, commit 50d3eb447d63e9665eb04de89e894fd39049664f)
+  Apache License, Version 2.0 — https://github.com/LiteLDev/LeviLauncher-Android
+  Dual-flavor launcher foundation under launcher/ (Firebase/Crashlytics telemetry and private
+  Discord Social SDK removed; JNI namespace preserved while splitting client/host applicationIds).
+- LiteLDev/preloader-android (pinned commit cc08b40a31471d3e2dedb267f5f17b28da2b0604)
+  Public include/pl/ SDK headers, runtime loader, and git submodule under
+  launcher/app/src/main/cpp/preloader — https://github.com/LiteLDev/preloader-android
+- microsoft/libHttpClient (pinned commit f8ae1d9cf931d9d55542865eee395adca5bdbe41)
+  MIT License — git submodule under launcher/app/src/main/cpp/libHttpClient —
+  https://github.com/microsoft/libHttpClient
 - QYCottage/levilauncher-android-mod-template (CMake FetchContent and packaging layout reference)
   https://github.com/QYCottage/levilauncher-android-mod-template
 

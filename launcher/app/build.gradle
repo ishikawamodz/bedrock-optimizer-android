@@ -1,0 +1,180 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.exists()) {
+    localProperties.load(new FileInputStream(localPropertiesFile))
+}
+
+def curseForgeApiKey = localProperties.getProperty('curseforge.api_key', '').trim()
+
+// Optional deterministic signing via environment variables (used in release/CI builds).
+def boKeystorePath = System.getenv('BO_KEYSTORE_PATH')?.trim()
+def boKeystorePassword = System.getenv('BO_KEYSTORE_PASSWORD')?.trim()
+def boKeyAlias = System.getenv('BO_KEY_ALIAS')?.trim()
+def boKeyPassword = System.getenv('BO_KEY_PASSWORD')?.trim()
+def hasBoSigningConfig = boKeystorePath && boKeystorePassword && boKeyAlias && boKeyPassword && file(boKeystorePath).isFile()
+
+android {
+    // CRITICAL: Keep upstream JNI namespace so all Java_org_levimc_launcher_* C++ symbols resolve.
+    namespace 'org.levimc.launcher'
+    compileSdkVersion 36
+
+    signingConfigs {
+        if (hasBoSigningConfig) {
+            boSigning {
+                storeFile file(boKeystorePath)
+                storePassword boKeystorePassword
+                keyAlias boKeyAlias
+                keyPassword boKeyPassword
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId "io.github.ishikawamodz.bedrockoptimizer.client"
+        minSdkVersion 28
+        targetSdkVersion 35
+        versionCode 400
+        versionName "0.4.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField "String", "CURSEFORGE_API_KEY", groovy.json.JsonOutput.toJson(curseForgeApiKey)
+        buildConfigField "long", "DISCORD_APPLICATION_ID", "0L"
+        buildConfigField "String", "DISCORD_LARGE_IMAGE", "\"\""
+        buildConfigField "boolean", "SKIP_PLAY_STORE_CHECK", "false"
+        buildConfigField "boolean", "IS_BETA", "false"
+        buildConfigField "String", "BO_MOD_VERSION", "\"0.4.0\""
+        ndk {
+            //noinspection ChromeOsAbiSupport
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        client {
+            dimension "edition"
+            applicationId "io.github.ishikawamodz.bedrockoptimizer.client"
+            versionName "0.4.0-client"
+            buildConfigField "String", "BO_EDITION", "\"client\""
+        }
+        host {
+            dimension "edition"
+            applicationId "io.github.ishikawamodz.bedrockoptimizer.host"
+            versionName "0.4.0-host"
+            buildConfigField "String", "BO_EDITION", "\"host\""
+        }
+    }
+
+    buildFeatures {
+        viewBinding true
+        prefab true
+        buildConfig true
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += rootProject.file('resources')
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasBoSigningConfig) {
+                signingConfig signingConfigs.boSigning
+            }
+            ndk {
+                debugSymbolLevel 'FULL'
+            }
+        }
+        debug {
+            debuggable false
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasBoSigningConfig) {
+                signingConfig signingConfigs.boSigning
+            }
+            ndk {
+                debugSymbolLevel 'FULL'
+            }
+            // Local development only (e.g. emulators without Play): set dev.skip_play_store_check=true
+            // in local.properties. CI never sets it, so published debug APKs keep the Play Store check.
+            buildConfigField 'boolean', 'SKIP_PLAY_STORE_CHECK',
+                    localProperties.getProperty('dev.skip_play_store_check', 'false').trim() == 'true' ? 'true' : 'false'
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += [
+                    "**/libpreloader.so",
+                    "**/libgxcore.so",
+                    "**/libinbuiltmods.so"
+            ]
+        }
+        resources.excludes += [
+                "DebugProbesKt.bin"
+        ]
+        resources.pickFirsts += [
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+                "META-INF/io.netty.versions.properties"
+        ]
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
+    }
+
+    ndkVersion = "28.2.13676358"
+}
+
+dependencies {
+    implementation project(':minecraft')
+    implementation project(':pojav_controls')
+    implementation libs.commonmark
+    implementation libs.commonmark.ext.gfm.tables
+    implementation libs.commonmark.ext.gfm.strikethrough
+    implementation libs.commonmark.ext.autolink
+    implementation libs.minecraftauth
+    implementation libs.commons.httpclient
+    implementation libs.commons.gson
+    implementation libs.core.splashscreen
+    implementation libs.appcompat
+    implementation libs.conscrypt.android
+    implementation libs.constraintlayout
+    implementation libs.material
+    implementation libs.gson
+    implementation libs.androidx.preference.ktx
+    implementation libs.androidx.games.activity
+    implementation libs.okhttp
+    implementation libs.androidx.dynamicanimation
+    implementation libs.androidx.browser
+    implementation libs.xcrash
+    implementation libs.play.services.games.v2
+    testImplementation libs.junit
+    androidTestImplementation libs.ext.junit
+    androidTestImplementation libs.espresso.core
+    implementation libs.glide
+}

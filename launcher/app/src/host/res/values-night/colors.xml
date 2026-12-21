@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Host Edition (Dark): Amber / True Obsidian AMOLED branding -->
+    <color name="primary">#F59E0B</color>
+    <color name="on_primary">#1A1000</color>
+    <color name="secondary">#FBBF24</color>
+    <color name="on_secondary">#1A1000</color>
+    <color name="primary_container">#362506</color>
+    <color name="on_primary_container">#FCD34D</color>
+    <color name="tertiary">#FB923C</color>
+    <color name="background">#000000</color>
+    <color name="surface">#12110E</color>
+    <color name="surface_variant">#1B1813</color>
+    <color name="on_surface_variant">#FBBF24</color>
+    <color name="glow_green">#F59E0B</color>
+    <color name="glow_cyan">#FBBF24</color>
+    <color name="accent_text">#FBBF24</color>
+    <color name="ui_heading">#F59E0B</color>
+    <color name="bo_edition_badge_bg">#2EF59E0B</color>
+    <color name="bo_edition_badge_text">#FCD34D</color>
+</resources>

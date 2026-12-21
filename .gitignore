@@ -17,8 +17,21 @@ generated-config/
 .DS_Store
 Thumbs.db
 
-# Compiled binaries and archives
+# Compiled binaries and archives (keep upstream launcher jniLibs)
 *.so
+!launcher/app/src/main/jniLibs/**/*.so
 *.a
 *.o
 *.levipack
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Launcher Gradle build outputs, local config, and staged bundled mod assets
+launcher/.gradle/
+launcher/build/
+launcher/*/build/
+launcher/local.properties
+launcher/app/src/*/assets/bundled_mod/
+launcher/app/.cxx/

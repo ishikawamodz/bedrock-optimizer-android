@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "headline": "LeviLauncher v1.7.8",
+  "summary": "A rollback for content import issues.",
+  "sections": [
+    {
+      "title": "v1.7.8 - Fixes",
+      "items": [
+        {
+          "text": "Reverted recent changes that caused issues importing packs, add-ons, and worlds."
+        }
+      ]
+    }
+  ]
+}
