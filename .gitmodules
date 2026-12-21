@@ -1,0 +1,6 @@
+[submodule "launcher/app/src/main/cpp/preloader"]
+	path = launcher/app/src/main/cpp/preloader
+	url = https://github.com/LiteLDev/preloader-android
+[submodule "launcher/app/src/main/cpp/libHttpClient"]
+	path = launcher/app/src/main/cpp/libHttpClient
+	url = https://github.com/microsoft/libHttpClient

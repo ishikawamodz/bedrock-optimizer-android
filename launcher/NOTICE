@@ -1,0 +1,25 @@
+Bedrock Optimizer Launcher (Dual-Flavor Android Fork)
+Copyright 2026 ishikawamodz
+
+Licensed under the Apache License, Version 2.0 (the "License").
+
+This launcher module is derived from:
+- LiteLDev/LeviLauncher-Android (v1.7.8, commit 50d3eb447d63e9665eb04de89e894fd39049664f)
+  Copyright 2024-2026 LiteLDev / LeviMC contributors
+  Licensed under the Apache License, Version 2.0
+  https://github.com/LiteLDev/LeviLauncher-Android
+
+Modifications from upstream LeviLauncher-Android v1.7.8:
+- Added `edition` Gradle product flavors (`client` and `host`) with distinct
+  applicationIds, visual branding, and pre-baked bundled_mod profiles while
+  preserving `namespace "org.levimc.launcher"` for JNI compatibility.
+- Removed Firebase Analytics, Firebase Crashlytics, Firebase Messaging launcher
+  push service, google-services plugin dependency, and private Discord Social SDK AAR.
+- Added zero-config `BundledOptimizerSync` to sync and preserve user edits for
+  `libbedrock_optimizer.so`.
+
+Pinned native submodules:
+- LiteLDev/preloader-android (commit cc08b40a31471d3e2dedb267f5f17b28da2b0604)
+  https://github.com/LiteLDev/preloader-android
+- microsoft/libHttpClient (commit f8ae1d9cf931d9d55542865eee395adca5bdbe41, MIT License)
+  https://github.com/microsoft/libHttpClient

@@ -1,41 +1,46 @@
 # Bedrock Optimizer Android
 
-A clean-room, Apache-2.0 licensed, performance-only native Android (`arm64-v8a`) C++20 mod for Minecraft: Bedrock Edition running under [LeviLauncher](https://github.com/LiteLDev/LeviLauncher-Android).
+A clean-room, Apache-2.0 licensed, performance-only native Android (`arm64-v8a`) C++20 mod **and dual-flavor Android launcher fork** (`Client Edition` + `Host Edition`) for Minecraft: Bedrock Edition, built on [LiteLDev/LeviLauncher-Android `v1.7.8`](https://github.com/LiteLDev/LeviLauncher-Android).
 
-> **Honest Scope**: Bedrock Optimizer is strictly a **performance-only** engineering project intended for singleplayer worlds and private SMP servers. It includes zero gameplay modifications, zero cheats/exploits, and zero licensing or authentication bypasses.
+> **Honest Scope**: Bedrock Optimizer is strictly a **performance-only** engineering project intended for singleplayer worlds and private SMP servers. It includes zero gameplay modifications, zero cheats/exploits, and zero Google Play licensing or MSAL authentication bypasses.
 
-## Current Milestone: `v0.3.0` (Milestone L2A — Host Manual `#000000` AMOLED Blackout Controls, Instant Wake & Read-Only ARM64 Engine Xref Resolver)
+## Current Milestone: `v0.4.0` (Milestone L3A — Dual-Flavor Android Launcher APK Foundation + Zero-Config Bundled Optimizer)
 
-Milestone L2A builds on the Layer 1 graphics engine — hooking **only standard Khronos/Android Layer 1 graphics entrypoints** (`libvulkan.so`, `libEGL.so`, `libGLESv2.so`/`libGLESv3.so`) resolved dynamically at runtime via `dlopen(..., RTLD_NOLOAD | RTLD_LAZY)` + `dlsym` — with **zero direct graphics `DT_NEEDED` linkage** and **zero `libminecraftpe.so` hooks or hardcoded offsets**:
+Milestone L3A ships both standalone `.levipack` mod archives **and** two side-by-side installable `arm64-v8a` Android launcher APKs with `libbedrock_optimizer.so` pre-bundled and pre-configured per edition:
 
-- **Host Manual `#000000` AMOLED Blackout Floating Button & Double-Tap-to-Wake (`profile: "host"`, Schema `v4`)**: Defaults to `host.trigger_mode: "manual"` so menus and worlds stay 100% visible until you tap the floating **OLED** button (or toggle inside LeviLauncher's ModMenu drawer). While blackout is active, double-tapping anywhere on screen (`host.double_tap_to_wake`, `host.double_tap_window_ms`) interrupts frame pacing in `< 1 ms` and restores normal rendering cleanly without ever consuming normal gameplay touches when blackout is off. Setting `host.trigger_mode: "delay"` retains the `host.headless_delay_seconds` countdown with early manual override.
-- **Zero-Root Read-Only Single-Pass ARM64 Engine Xref Resolver (`diagnostics.dump_engine_probe`)**: Once after boot grace, maps `libminecraftpe.so` read-only via `mmap(PROT_READ, MAP_PRIVATE)` + RAII `munmap`, scans `.rodata` and `.text` in a single pass for `ADRP+ADD` / `ADR` xrefs (with register-clobber invalidation and backward AArch64 prologue discovery) plus bounded keyword discovery, and writes `data/engine_probe.json` atomically with zero hooks and zero root.
-- **Dual Vulkan & OpenGL ES Backend Latch + Two-Tier Coexistence**: Automatically attaches to whichever graphics backend RenderDragon initializes (including one-time post-grace late-attach if loaded lazily). When `Sodium+` (`libbedrock_sodium.so`) or `BedrockTools` is detected, Bedrock Optimizer yields all intrusive `glDraw*` hooks and disables GL blackout clears while keeping `eglSwapBuffers` attached at `HookPriority::Lowest` for read-only FPS / 1% low telemetry and client frame pacing (leaving Vulkan hooks active).
-- **Rolling Frame Telemetry (`data/telemetry_snapshot.json` + `logcat`)**: Zero-allocation 240-sample ring buffer tracking average FPS, 1% low FPS, avg/p95/p99/max frame times, active graphics backend, render thread name, `egl_swap`/`gles_draw` hook states, host trigger/blackout state, skipped draw calls, and rendered preview frames — with clean rolling-window reset on blackout enter/exit transitions.
-- **Client Hybrid Frame Pacer (`client.target_fps`, `client.precise_pacing`)**: Drift-free client frame pacing (`0` uncapped or `20–120` FPS) with optional sub-millisecond spin finish and automatic stall reset (no catch-up bursts).
-- **ANR-Safe Headless GPU Bypass & Zero-Strobe Preview**: Strictly excludes the Android main UI thread and HWUI `"RenderThread"`, clears to pure `#000000` black only when `host.render_every_n_frames == 0` (preventing strobing during periodic `scrcpy` previews), saves/restores GL state or checks tracked inline-subpass Vulkan color passes, and slices pacing waits `<= 20 ms` (hard-capped `<= 250 ms`).
-- **2-Strike Boot-Grace Safe Mode + Non-Root Reset**: Atomically tracks early-boot strikes in `data/safe_mode_state.json`, clears strikes after 10 seconds of stable startup or on clean shutdown, auto-resets on mod upgrades, and provides a one-shot non-root recovery toggle (`safe_mode.reset_strikes_now`).
-- **Portable C++20 Core & 8-Test Host CTest Suite (`core/`, `tests/`)**: Host-testable static library (`bedrock_optimizer_core`) with zero Android NDK or `preloader-android` dependencies.
-- **Deterministic ARM64 `.levipack` Packaging & CI**: POSIX build pipeline targeting Android NDK `28.2.13676358`, API `28+`, `arm64-v8a`, `c++_shared`, and 16 KB page alignment (`-Wl,-z,max-page-size=16384`), pinned to LeviLauncher `v1.7.8`'s exact `preloader-android` commit (`cc08b40a`).
+- **Two Side-by-Side Installable Launcher Flavors (`launcher/`)**:
+  - **Bedrock Optimizer (`Client Edition`)**: `io.github.ishikawamodz.bedrockoptimizer.client` (`0.4.0-client`), emerald/cyan dark theme, `android:appCategory="game"`, pre-bundled with `"profile": "client"`.
+  - **Bedrock Optimizer Host (`Host Edition`)**: `io.github.ishikawamodz.bedrockoptimizer.host` (`0.4.0-host`), amber/obsidian AMOLED theme, pre-bundled with `"profile": "host"` (`trigger_mode: "manual"`, `max_present_fps: 8`, `render_every_n_frames: 0`, `blackout_clear: true`, `double_tap_to_wake: true`, `show_blackout_button: true`).
+  - Preserves upstream `namespace 'org.levimc.launcher'` for 100% JNI compatibility while scoping all `FileProvider` and init provider authorities to `${applicationId}.*` so `client`, `host`, and official `org.levimc.launcher` coexist cleanly on Android 9–16.
+- **Privacy-First Telemetry Removal**: Strips upstream `google-services`, `firebase-crashlytics`, `firebase-analytics`, launcher FCM push service, and private Discord Social SDK AAR. Local `xCrash` crash capture and Google Play / MSAL verification remain intact.
+- **Zero-Config Bundled Optimizer Sync (`BundledOptimizerSync`)**: Automatically stages `libbedrock_optimizer.so`, `manifest.json`, and `config/config.schema.json` into each instance's `mods/` folder, deduplicates by `entry == "libbedrock_optimizer.so"`, writes flavor-specific `config/config.json` only on first install (preserving user edits across launcher upgrades), and respects explicit user disable.
+- **Layer 1 Native C++20 Mod (`core/`, `src/`)**:
+  - Dynamic `dlopen(..., RTLD_NOLOAD | RTLD_LAZY)` + `dlsym` Vulkan & EGL/GLES hooks with zero graphics/`libminecraftpe.so` `DT_NEEDED` dependencies and zero `libminecraftpe.so` hooks.
+  - Host manual `#000000` AMOLED blackout floating button + double-tap-to-wake (`< 1 ms` instant wake via `mWakeEpoch`), zero-strobe preview policy, two-tier `Sodium+` / `BedrockTools` coexistence, drift-free client frame pacing, zero-alloc rolling frame telemetry (`data/telemetry_snapshot.json`), 2-strike boot-grace Safe Mode with non-root reset, and zero-root read-only ARM64 `ADRP+ADD` engine xref probe (`data/engine_probe.json`).
 
 ## Roadmap
 
 - **Phase A (Foundation & Layer 1 Graphics)**:
   - **L0 (`v0.1.0`)**: Zero-hook ARM64 skeleton, portable C++20 core + CTest, typed config/schema v1, 2-strike boot-grace Safe Mode, read-only Vulkan/GLES & coexistence probe, POSIX `.levipack` packaging, and CI.
   - **L1 (`v0.2.0`)**: Dynamic dual Vulkan/GLES Layer 1 hook engine, zero-alloc rolling frame telemetry, client hybrid frame pacer, ANR-safe host headless GPU bypass + `#000000` blackout, `Sodium+` yield guard, and non-root Safe Mode reset.
-  - **L1.1 (`v0.2.1`)**: Host startup menu delay (`host.headless_delay_seconds`, schema v3), zero-strobe preview policy (`render_every_n_frames > 0`), and two-tier `Sodium+`/`BedrockTools` coexistence keeping `eglSwapBuffers` telemetry/pacing active at `Lowest` priority.
-- **Phase B (Host Controls, Engine Discovery & Measured Optimizations)**:
-  - **L2A (`v0.3.0`)**: Host manual `#000000` AMOLED blackout floating button + double-tap-to-wake (schema v4), race-free instant wake pacer interrupt, clean telemetry transition resets, and zero-root read-only single-pass ARM64 `ADRP+ADD` engine xref resolver (`data/engine_probe.json`).
-  - **L2B+ (`v0.3.1+`)**: Benchmark-verified engine telemetry and independently toggleable singleplayer/private-SMP optimizations built from real-device `engine_probe.json` anchor captures, guarded by Safe Mode and coexistence rules.
+  - **L1.1 (`v0.2.1`)**: Host startup menu delay (`host.headless_delay_seconds`, schema v3), zero-strobe preview policy, and two-tier `Sodium+`/`BedrockTools` coexistence (`eglSwapBuffers` at `Lowest` priority).
+- **Phase B (Host Controls & Engine Discovery)**:
+  - **L2A (`v0.3.0`)**: Host manual `#000000` AMOLED blackout floating button + double-tap-to-wake (schema v4), instant wake pacer interrupt, clean telemetry transition resets, and zero-root read-only single-pass ARM64 `ADRP+ADD` engine xref resolver.
+- **Phase C (Dual-Flavor Android Launcher)**:
+  - **L3A (`v0.4.0`)**: Apache-2.0 dual-flavor `client` + `host` launcher APK foundation under `launcher/`, Firebase/Crashlytics removal, `BundledOptimizerSync` + JVM unit tests, dual `-client`/`-host` `.levipack` archives, optional deterministic signing, and 3-job CI.
+  - **L3B (`v0.4.1+`)**: Custom native Android floating OLED overlay, JNI telemetry bridge, and `.mcworld` scoped-storage import fix.
 
 ## Requirements
 
-- **Host Tests**: CMake `3.22+`, Ninja, C++20 compiler (`g++` or `clang++`), Python 3 (optional JSON check)
-- **Android Build**: Android SDK with **NDK `28.2.13676358`**, `platforms;android-28`, `unzip`, `sha256sum`
+- **Host C++20 Tests**: CMake `3.22+`, Ninja, C++20 compiler (`g++` or `clang++`), Python 3
+- **Android Mod & Dual-Flavor Launcher APKs**:
+  - JDK `21`
+  - Android SDK with **NDK `28.2.13676358`**, `platforms;android-28`, `platforms;android-35`, `platforms;android-36`, `build-tools;35.0.0`, `cmake;3.22.1`
+  - Submodules initialized (`git submodule update --init --recursive`)
 
 ## Building & Testing
 
-### 1. Run Host C++20 Unit Tests & Config Generator
+### 1. Host C++20 Unit Tests (8/8) & Dual-Profile Config Generator
 
 ```bash
 cmake -S . -B build-host -G Ninja \
@@ -43,23 +48,31 @@ cmake -S . -B build-host -G Ninja \
   -DBO_BUILD_ANDROID_MOD=OFF
 cmake --build build-host
 ctest --test-dir build-host --output-on-failure
-./build-host/config_generator build-host/cfg-check
+./build-host/config_generator build-host/cfg-client --profile client
+./build-host/config_generator build-host/cfg-host --profile host
 ```
 
-### 2. Build Android `arm64-v8a` `.levipack`
-
-Ensure `ANDROID_HOME` (with `ndk/28.2.13676358`) or `ANDROID_NDK_HOME` is set, then run:
+### 2. Build Dual `arm64-v8a` `.levipack` Archives & Stage Launcher Assets
 
 ```bash
-./scripts/package.sh
+./scripts/package.sh --stage-launcher
+(cd dist && sha256sum -c SHA256SUMS.txt)
 ```
 
-Outputs are written to `dist/`:
-- `dist/bedrock_optimizer-0.3.0-arm64-v8a.levipack`
+Outputs in `dist/`:
+- `dist/bedrock_optimizer-0.4.0-arm64-v8a-client.levipack`
+- `dist/bedrock_optimizer-0.4.0-arm64-v8a-host.levipack`
 - `dist/SHA256SUMS.txt`
 
-Import the `.levipack` file into LeviLauncher (`v1.7.8+`) to install.
+### 3. Run Launcher JVM Unit Tests & Build Dual-Flavor APKs
 
-## License
+```bash
+git submodule update --init --recursive
+(cd launcher && ./gradlew testClientDebugUnitTest testHostDebugUnitTest assembleClientDebug assembleHostDebug)
+```
 
-Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for third-party attributions.
+Optional deterministic signing is enabled automatically when `BO_KEYSTORE_PATH`, `BO_KEYSTORE_PASSWORD`, `BO_KEY_ALIAS`, and `BO_KEY_PASSWORD` are set in the environment.
+
+## License & Attributions
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) and [launcher/NOTICE](launcher/NOTICE) for full upstream attributions (`LiteLDev/LeviLauncher-Android v1.7.8`, `LiteLDev/preloader-android`, and `microsoft/libHttpClient`).

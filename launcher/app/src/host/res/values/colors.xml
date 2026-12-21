@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Host Edition: Amber / Obsidian branding -->
+    <color name="primary">#D97706</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="secondary">#B45309</color>
+    <color name="on_secondary">#FFFFFF</color>
+    <color name="primary_container">#FEF3C7</color>
+    <color name="on_primary_container">#92400E</color>
+    <color name="tertiary">#EA580C</color>
+    <color name="background">#FFFBEB</color>
+    <color name="surface">#FEF3C7</color>
+    <color name="surface_variant">#FDE68A</color>
+    <color name="on_surface_variant">#92400E</color>
+    <color name="glow_green">#F59E0B</color>
+    <color name="glow_cyan">#FBBF24</color>
+    <color name="accent_text">#B45309</color>
+    <color name="ui_heading">#B45309</color>
+    <color name="bo_edition_badge_bg">#24D97706</color>
+    <color name="bo_edition_badge_text">#92400E</color>
+</resources>

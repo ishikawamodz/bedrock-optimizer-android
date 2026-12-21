@@ -117,14 +117,20 @@ void HostControls::initialize(const OptimizerConfig& config, pl::log::Logger& lo
         mInputActive.store(true, std::memory_order_release);
 
         if (config.host.show_blackout_button) {
+            std::string modId(kModId);
+            if (auto currentMod = ll::mod::NativeMod::current()) {
+                if (const auto& resolvedId = currentMod->getId(); !resolvedId.empty()) {
+                    modId = resolvedId;
+                }
+            }
+
             // LeviLauncher v1.7.8 requires an enabled parent ModuleInfo matching button.moduleId
             // before ExternalButtonOverlay displays the floating button.
             mModuleRegistered =
                 pl::modmenu::ModuleBuilder(kBlackoutModuleId, "AMOLED Blackout")
-                    .modId(std::string(kModId))
+                    .modId(modId)
                     .description("Host manual #000000 AMOLED blackout control and floating button.")
                     .defaultEnabled(true)
-                    .hideInHudEditor(true)
                     .config(kBlackoutConfigKey, "AMOLED Blackout Active",
                             pl::modmenu::ConfigType::Toggle, "false")
                     .onToggle([](std::string_view, bool enabled) noexcept {
@@ -171,7 +177,7 @@ void HostControls::initialize(const OptimizerConfig& config, pl::log::Logger& lo
                 mButtonRegistered =
                     pl::modmenu::ButtonBuilder(kBlackoutButtonId, "AMOLED Blackout")
                         .moduleId(kBlackoutModuleId)
-                        .modId(std::string(kModId))
+                        .modId(modId)
                         .label("OLED")
                         .behavior(pl::modmenu::ButtonBehavior::Click)
                         .defaultVisible(true)

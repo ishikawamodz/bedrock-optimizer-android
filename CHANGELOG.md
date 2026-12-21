@@ -4,6 +4,31 @@ All notable changes to Bedrock Optimizer Android are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-21
+
+### Added
+- **Milestone L3A — Apache-2.0 Dual-Flavor Android Launcher APK Foundation (`client` + `host`), Zero-Config Bundled Mod Sync & Dual `.levipack` Packaging**:
+  - **Dual-Flavor Android Launcher (`launcher/`)** based on `LiteLDev/LeviLauncher-Android v1.7.8` (Apache-2.0) with pinned git submodules (`preloader-android` `cc08b40a` and `microsoft/libHttpClient` `f8ae1d9c`):
+    - Preserves `namespace 'org.levimc.launcher'` so all `Java_org_levimc_launcher_*` JNI bindings resolve cleanly while splitting Gradle `edition` product flavors:
+      - `client`: `io.github.ishikawamodz.bedrockoptimizer.client`, `"Bedrock Optimizer"`, `0.4.0-client`, emerald/cyan dark branding, `android:appCategory="game"`.
+      - `host`: `io.github.ishikawamodz.bedrockoptimizer.host`, `"Bedrock Optimizer Host"`, `0.4.0-host`, amber/obsidian AMOLED branding.
+    - Side-by-side installable alongside official `org.levimc.launcher` (all merged provider authorities use `${applicationId}.*`).
+    - Stripped `google-services`, `firebase-crashlytics`, `firebase-analytics`, `LauncherNewsMessagingService`, and private `discord_partner_sdk.aar` while keeping local `xCrash` crash logs, Google Play Minecraft install verification, and MSAL authentication intact.
+    - Added navbar `Client Edition` / `Host Edition` badge, flavor-default accent colors in `PersonalizationManager`, clear Apache-2.0 attribution in the About screen + `launcher/NOTICE`, and optional deterministic signing via `BO_KEYSTORE_*` environment variables.
+  - **Zero-Config `BundledOptimizerSync` + JVM Unit Tests**:
+    - Automatically syncs `assets/bundled_mod/{libbedrock_optimizer.so, manifest.json, config/config.schema.json}` into each instance's `mods/` directory, deduplicating by `entry == "libbedrock_optimizer.so"`, writing pre-baked flavor `config/config.json` only on first install (preserving user edits on upgrade), and respecting explicit user disable in `mods_config.json`.
+    - Added `BundledOptimizerSyncTest` (6 tests) verified alongside the full upstream launcher JVM unit test suite (347/347 passing per flavor).
+  - **Dual-Profile `config_generator` & `scripts/package.sh --stage-launcher`**:
+    - `config_generator` now supports `--profile client|host` emitting validated client or pre-baked host defaults (`trigger_mode: "manual"`, `max_present_fps: 8`, `render_every_n_frames: 0`, `blackout_clear: true`, `double_tap_to_wake: true`, `show_blackout_button: true`).
+    - `scripts/package.sh` now produces both `bedrock_optimizer-0.4.0-arm64-v8a-client.levipack` and `bedrock_optimizer-0.4.0-arm64-v8a-host.levipack` + `SHA256SUMS.txt` and supports `--stage-launcher` to populate `launcher/app/src/{client,host}/assets/bundled_mod/`.
+  - **3-Job GitHub Actions CI (`.github/workflows/ci.yml`)**:
+    - Added `launcher-dual-flavor-apk` job building and verifying both `arm64-v8a` APKs (`aapt2` badging/manifest/authority checks, `llvm-readelf` AArch64 + 16 KB alignment checks, embedded `client`/`host` profile checks) and uploading `bedrock-optimizer-launcher-apks` alongside `bedrock-optimizer-arm64-v8a`.
+
+### Fixed
+- `HostControls.cpp`: Pass `NativeMod::current()->getId()` (with fallback to `kModId`) to `.modId(...)` and remove `.hideInHudEditor(true)`.
+- `BedrockOptimizerMod.cpp`: Write final `telemetry_snapshot.json` in `disable()` before `HostControls::instance().shutdown(logger)` so active rolling FPS samples are preserved on shutdown.
+- `NOTICE`: Updated `preloader-android` attribution to commit `cc08b40a31471d3e2dedb267f5f17b28da2b0604` and added `LiteLDev/LeviLauncher-Android v1.7.8` and `microsoft/libHttpClient` attributions.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
