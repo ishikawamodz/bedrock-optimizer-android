@@ -298,14 +298,12 @@ object MinecraftRuntimePreparer {
         // and its dependencies bind to the game's own libc++ runtime.
         loadLibrary(gameManager, "c++_shared", 48, true, listener, trace)
 
+        // Preload libpairipcore.so before libminecraftpe.so whenever present in the APK/cache
+        // (required by Play Store builds where libminecraftpe.so has DT_NEEDED libpairipcore.so).
+        preloadPairipCoreIfPresent(gameManager, listener, trace)
+
         if (gameManager.shouldLoadMallocRedirect()) {
             trace.mark("Minecraft native library sequence started", "1.26.70+ clean-room per-library loader")
-            if (gameManager.resolveLibraryPath("pairipcore") != null) {
-                loadLibrary(gameManager, "pairipcore", 52, false, listener, trace)
-            } else {
-                listener.onLog("Skipped optional native library: libpairipcore.so (not present)")
-                trace.mark("Native library load skipped", "libpairipcore.so not present in extracted cache")
-            }
             if (gameManager.resolveLibraryPath("MallocRedirect") != null) {
                 loadLibrary(gameManager, "MallocRedirect", 56, false, listener, trace)
             } else {
@@ -357,6 +355,42 @@ object MinecraftRuntimePreparer {
             loadLibrary(gameManager, "minecraftpe", 70, true, listener, trace)
         }
         trace.mark("Minecraft library loading finished")
+    }
+
+    private fun preloadPairipCoreIfPresent(
+        gameManager: GamePackageManager,
+        listener: ProgressListener,
+        trace: LaunchTrace
+    ) {
+        val pairipPath = gameManager.resolveLibraryPath("pairipcore")
+        if (pairipPath == null) {
+            val extractedDir = gameManager.getNativeLibDir()
+            val foundLibs = gameManager.listExtractedLibraries()
+            val foundSummary = if (foundLibs.isEmpty()) "<none>" else foundLibs.joinToString(", ")
+            listener.onLog("Skipped optional native library: libpairipcore.so (not found in $extractedDir; found: $foundSummary)")
+            trace.mark("Native library load skipped", "libpairipcore.so not found in $extractedDir; found: $foundSummary")
+            return
+        }
+
+        val pairipFile = File(pairipPath)
+        listener.onProgress(50, "Loading native libraries", pairipFile.name)
+        listener.onLog("Loading native library: ${pairipFile.name} (${pairipFile.absolutePath})")
+        trace.mark("Native library load started", "${pairipFile.name} (${pairipFile.absolutePath})")
+        val result = gameManager.loadLibraryDetailed("pairipcore")
+        if (result.loaded) {
+            listener.onLog("Loaded native library: ${result.fileName} (${pairipFile.absolutePath})")
+            trace.mark(
+                "Native library load finished",
+                "${result.fileName} (${pairipFile.absolutePath}) in ${result.durationMs}ms from ${result.source}"
+            )
+        } else {
+            val detail = result.detail ?: "unknown error"
+            listener.onLog("Failed to load optional native library: ${result.fileName} (${pairipFile.absolutePath}) - $detail")
+            trace.warning(
+                "Optional native library load failed",
+                "${result.fileName} (${pairipFile.absolutePath}) in ${result.durationMs}ms from ${result.source} - $detail"
+            )
+        }
     }
 
     private fun loadLibrary(

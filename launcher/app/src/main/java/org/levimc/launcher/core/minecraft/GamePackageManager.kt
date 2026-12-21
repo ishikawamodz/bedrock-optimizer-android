@@ -44,9 +44,7 @@ class GamePackageManager private constructor(
 
     private val requiredLibs = requiredLibraries(gameVersionName)
 
-    private val optionalLibs = arrayOf(
-        "libHttpClient.Android.so",
-    )
+    private val optionalLibs = OPTIONAL_LIBRARIES
 
     private val extractableLibs = requiredLibs + optionalLibs
 
@@ -130,9 +128,7 @@ class GamePackageManager private constructor(
         }
         val markerMatches = cachedManifest == manifestString + buildCacheState(outputDir)
         val cacheRequiredLibs = getCacheRequiredLibs()
-        val legacyMatches = cachedManifest == manifestString.replaceFirst("extractor=$EXTRACTOR_VERSION\n", "extractor=2\n") &&
-            cacheRequiredLibs.all { NativeImageGuard.isPrepared(File(outputDir, it)) }
-        var allPresent = markerMatches || legacyMatches
+        var allPresent = markerMatches
         if (allPresent) {
             for (lib in cacheRequiredLibs) {
                 val file = File(outputDir, lib)
@@ -317,7 +313,7 @@ class GamePackageManager private constructor(
 
     private fun getCacheRequiredLibs(): Array<String> {
         return if (shouldLoadHttpClient()) {
-            requiredLibs + optionalLibs
+            requiredLibs + arrayOf("libHttpClient.Android.so")
         } else {
             requiredLibs
         }
@@ -393,6 +389,19 @@ class GamePackageManager private constructor(
         } else {
             null
         }
+    }
+
+    fun getNativeLibDir(): String = nativeLibDir
+
+    fun listExtractedLibraries(): List<String> {
+        val dir = File(nativeLibDir)
+        return dir.listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.name.endsWith(".so") }
+            ?.map { it.name }
+            ?.sorted()
+            ?.toList()
+            ?: emptyList()
     }
 
     @SuppressLint("UnsafeDynamicallyLoadedCode")
@@ -555,7 +564,11 @@ class GamePackageManager private constructor(
 
     companion object {
         private const val TAG = "GamePackageManager"
-        private const val EXTRACTOR_VERSION = 3
+        private const val EXTRACTOR_VERSION = 4
+        private val OPTIONAL_LIBRARIES = arrayOf(
+            "libHttpClient.Android.so",
+            "libpairipcore.so",
+        )
         private val BUNDLED_LIBRARIES = arrayOf(
             "libPlayFabMultiplayer.so",
             "libmaesdk.so",
@@ -612,8 +625,12 @@ class GamePackageManager private constructor(
             val abi = MinecraftLauncher.getRuntimeAbi()
             val directory = MinecraftLauncher.getRuntimeLibAbiDir(context, profileId, abi)
             removeBundledLibraries(directory)
-            val names = requiredLibraries(versionName) + arrayOf("libHttpClient.Android.so")
-            val required = if (requiresHttpClient(versionName)) names else requiredLibraries(versionName)
+            val names = requiredLibraries(versionName) + OPTIONAL_LIBRARIES
+            val required = if (requiresHttpClient(versionName)) {
+                requiredLibraries(versionName) + arrayOf("libHttpClient.Android.so")
+            } else {
+                requiredLibraries(versionName)
+            }
             if (required.any { !NativeImageGuard.isPrepared(File(directory, it)) }) return
             val marker = File(directory, ".extraction_manifest")
             val staged = File(directory, ".extraction_manifest.tmp")
