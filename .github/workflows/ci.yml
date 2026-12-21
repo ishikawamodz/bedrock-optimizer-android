@@ -260,68 +260,7 @@ jobs:
             fi
 
             # Verify complete lib/arm64-v8a/ AArch64 + DT_NEEDED + NativeImageGuard/libgxcore.so symbol closure
-            python3 - "${READELF}" "${tmp_dir}/lib/arm64-v8a" <<'PY'
-import os, re, subprocess, sys
-
-readelf, lib_dir = sys.argv[1], sys.argv[2]
-ANDROID_SYSTEM_LIBS = {
-    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
-    "libz.so", "libEGL.so", "libGLESv2.so", "libGLESv3.so", "libvulkan.so",
-    "libOpenSLES.so", "libaaudio.so", "libjnigraphics.so", "libmediandk.so",
-    "libnativewindow.so", "libstdc++.so",
-}
-
-so_files = sorted(f for f in os.listdir(lib_dir) if f.endswith(".so"))
-so_set = set(so_files)
-print(f"    lib/arm64-v8a/ libraries ({len(so_files)}): {', '.join(so_files)}")
-
-for required in ("libgxcore.so", "libdiscord_partner_sdk.so", "libpreloader.so", "libc++_shared.so"):
-    if required not in so_set:
-        raise SystemExit(f"ERROR: Required library missing from lib/arm64-v8a/: {required}")
-
-for fname in so_files:
-    fpath = os.path.join(lib_dir, fname)
-    hdr = subprocess.check_output([readelf, "-h", fpath], text=True)
-    if "ELF64" not in hdr or "AArch64" not in hdr:
-        raise SystemExit(f"ERROR: {fname} is not ELF64 AArch64")
-    dyn = subprocess.check_output([readelf, "-d", fpath], text=True)
-    needed = re.findall(r"\(NEEDED\).*Shared library:\s*\[([^\]]+)\]", dyn)
-    missing = [lib for lib in needed if lib not in ANDROID_SYSTEM_LIBS and lib not in so_set]
-    if missing:
-        raise SystemExit(f"ERROR: {fname} has unsatisfied DT_NEEDED libraries: {missing}")
-
-# Verify libgxcore.so exports JNI_OnLoad and every non-system UND symbol is exported by libdiscord_partner_sdk.so
-gx_syms = subprocess.check_output([readelf, "--dyn-syms", "-W", os.path.join(lib_dir, "libgxcore.so")], text=True)
-if "JNI_OnLoad" not in gx_syms:
-    raise SystemExit("ERROR: libgxcore.so does not export JNI_OnLoad")
-
-gx_req = set()
-for line in gx_syms.splitlines():
-    parts = line.split()
-    if len(parts) >= 8 and parts[6] == "UND":
-        sym = parts[7]
-        if sym.startswith("Discord_") or sym == "__emutls_get_address":
-            gx_req.add(sym)
-
-stub_syms = subprocess.check_output([readelf, "--dyn-syms", "-W", os.path.join(lib_dir, "libdiscord_partner_sdk.so")], text=True)
-stub_defined = set()
-for line in stub_syms.splitlines():
-    parts = line.split()
-    if len(parts) >= 8 and parts[6] != "UND":
-        stub_defined.add(parts[7].split("@")[0])
-
-unresolved = sorted(gx_req - stub_defined)
-if unresolved:
-    raise SystemExit(f"ERROR: libgxcore.so symbols missing from libdiscord_partner_sdk.so ({len(unresolved)}): {unresolved[:10]}")
-
-# Verify our freshly built libdiscord_partner_sdk.so has 16 KB PT_LOAD alignment
-stub_phdrs = subprocess.check_output([readelf, "-l", os.path.join(lib_dir, "libdiscord_partner_sdk.so")], text=True)
-stub_loads = [l for l in stub_phdrs.splitlines() if re.match(r"^\s*LOAD\s", l)]
-if not stub_loads or any("0x4000" not in l for l in stub_loads):
-    raise SystemExit("ERROR: libdiscord_partner_sdk.so is not 16 KB aligned")
-
-print(f"    Native closure OK: all {len(so_files)} .so files AArch64 + DT_NEEDED satisfied + {len(gx_req)} libgxcore.so imports resolved")
-PY
+            python3 scripts/verify_apk_closure.py "${READELF}" "${tmp_dir}/lib/arm64-v8a"
             rm -rf "${tmp_dir}"
             echo "    Verified OK: ${expected_pkg} (profile=${actual_profile})"
           }
