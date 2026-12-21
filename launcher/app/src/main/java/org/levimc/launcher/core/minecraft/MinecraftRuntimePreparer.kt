@@ -17,6 +17,7 @@ import org.levimc.launcher.preloader.PreloaderSignatureRulesManager
 import org.levimc.launcher.settings.FeatureSettings
 import org.levimc.launcher.util.LauncherStorage
 import org.levimc.launcher.util.LauncherBackgroundController
+import org.levimc.launcher.util.NativeBridgeHelper
 import java.io.File
 
 object MinecraftRuntimePreparer {
@@ -328,6 +329,8 @@ object MinecraftRuntimePreparer {
             val excludeReasons = HashMap<String, String>()
             excludeLibs.add("c++_shared")
             excludeReasons["c++_shared"] = "already loaded before the bundle"
+            excludeLibs.add("pairipcore")
+            excludeReasons["pairipcore"] = "already preloaded via dlopen before the bundle"
             if (shouldLoadHttpClient(version)) {
                 excludeLibs.add("HttpClient.Android")
                 excludeReasons["HttpClient.Android"] = "already loaded before the bundle"
@@ -374,23 +377,16 @@ object MinecraftRuntimePreparer {
 
         val pairipFile = File(pairipPath)
         listener.onProgress(50, "Loading native libraries", pairipFile.name)
-        listener.onLog("Loading native library: ${pairipFile.name} (${pairipFile.absolutePath})")
-        trace.mark("Native library load started", "${pairipFile.name} (${pairipFile.absolutePath})")
-        val result = gameManager.loadLibraryDetailed("pairipcore")
-        if (result.loaded) {
-            listener.onLog("Loaded native library: ${result.fileName} (${pairipFile.absolutePath})")
-            trace.mark(
-                "Native library load finished",
-                "${result.fileName} (${pairipFile.absolutePath}) in ${result.durationMs}ms from ${result.source}"
-            )
-        } else {
-            val detail = result.detail ?: "unknown error"
-            listener.onLog("Failed to load optional native library: ${result.fileName} (${pairipFile.absolutePath}) - $detail")
-            trace.warning(
-                "Optional native library load failed",
-                "${result.fileName} (${pairipFile.absolutePath}) in ${result.durationMs}ms from ${result.source} - $detail"
-            )
+        listener.onLog("Preloading native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath})")
+        trace.mark("Native library dlopen started", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL")
+        val err = NativeBridgeHelper.dlopenGlobal(pairipFile.absolutePath)
+        if (err != null) {
+            listener.onLog("Failed to dlopen ${pairipFile.name} (${pairipFile.absolutePath}): $err")
+            trace.error("Native library dlopen failed", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL error=$err")
+            throw UnsatisfiedLinkError("Failed to dlopen libpairipcore.so: $err")
         }
+        listener.onLog("Preloaded native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath}) -> OK")
+        trace.mark("Native library dlopen finished", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL result=OK")
     }
 
     private fun loadLibrary(

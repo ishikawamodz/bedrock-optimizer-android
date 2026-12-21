@@ -14,6 +14,29 @@ import androidx.annotation.Keep
 
 @Keep
 object NativeBridgeHelper {
+    @Volatile
+    private var boDlopenLoaded: Boolean = false
+
+    private fun ensureBoDlopenLoaded() {
+        if (boDlopenLoaded) return
+        synchronized(this) {
+            if (!boDlopenLoaded) {
+                System.loadLibrary("bo_dlopen")
+                boDlopenLoaded = true
+            }
+        }
+    }
+
+    @JvmStatic
+    fun dlopenGlobal(path: String): String? {
+        ensureBoDlopenLoaded()
+        return nativeDlopenGlobal(path)
+    }
+
+    @Keep
+    @JvmStatic
+    external fun nativeDlopenGlobal(path: String): String?
+
     @JvmStatic
     fun getAppContext(): Context {
         return LauncherApplication.context

@@ -31,11 +31,15 @@ FORBIDDEN_LIBS = (
 )
 
 REQUIRED_LIBS = (
+    "libbo_dlopen.so",
     "libpreloader.so",
     "libleviworld.so",
     "libinbuiltmods.so",
     "libc++_shared.so",
 )
+
+BO_DLOPEN_LIB = "libbo_dlopen.so"
+BO_DLOPEN_EXPORT = "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeDlopenGlobal"
 
 
 def main() -> int:
@@ -71,9 +75,28 @@ def main() -> int:
             print(f"ERROR: {fname} has unsatisfied DT_NEEDED libraries: {missing}", file=sys.stderr)
             return 1
 
+        if fname == BO_DLOPEN_LIB:
+            if "libc++_shared.so" in needed:
+                print(f"ERROR: {fname} must not depend on libc++_shared.so (DT_NEEDED={needed})", file=sys.stderr)
+                return 1
+            phdrs = subprocess.check_output([readelf, "-lW", fpath], text=True)
+            load_lines = [line for line in phdrs.splitlines() if re.match(r"^\s*LOAD\s", line)]
+            if not load_lines or any("0x4000" not in line for line in load_lines):
+                print(f"ERROR: {fname} PT_LOAD segments are not 16 KB aligned (0x4000)", file=sys.stderr)
+                return 1
+            dynsyms = subprocess.check_output([readelf, "--dyn-syms", "-W", fpath], text=True)
+            has_export = any(
+                re.search(rf"\bFUNC\b.*\bGLOBAL\b.*\b{re.escape(BO_DLOPEN_EXPORT)}$", line.strip())
+                and " UND " not in line
+                for line in dynsyms.splitlines()
+            )
+            if not has_export:
+                print(f"ERROR: {fname} does not export {BO_DLOPEN_EXPORT}", file=sys.stderr)
+                return 1
+
     print(
         f"    Native closure OK: all {len(so_files)} .so files AArch64 + DT_NEEDED satisfied + "
-        f"required clean-room libs intact + forbidden libs absent"
+        f"libbo_dlopen.so 16 KB/pure-C11/JNI export verified + required clean-room libs intact + forbidden libs absent"
     )
     return 0
 

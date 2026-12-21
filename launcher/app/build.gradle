@@ -38,15 +38,15 @@ android {
         applicationId "com.bedrockoptimizer.client"
         minSdkVersion 28
         targetSdkVersion 35
-        versionCode 403
-        versionName "0.4.3"
+        versionCode 404
+        versionName "0.4.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "CURSEFORGE_API_KEY", groovy.json.JsonOutput.toJson(curseForgeApiKey)
         buildConfigField "long", "DISCORD_APPLICATION_ID", "0L"
         buildConfigField "String", "DISCORD_LARGE_IMAGE", "\"\""
         buildConfigField "boolean", "SKIP_PLAY_STORE_CHECK", "false"
         buildConfigField "boolean", "IS_BETA", "false"
-        buildConfigField "String", "BO_MOD_VERSION", "\"0.4.3\""
+        buildConfigField "String", "BO_MOD_VERSION", "\"0.4.4\""
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a'
@@ -63,13 +63,13 @@ android {
         client {
             dimension "edition"
             applicationId "com.bedrockoptimizer.client"
-            versionName "0.4.3-client"
+            versionName "0.4.4-client"
             buildConfigField "String", "BO_EDITION", "\"client\""
         }
         host {
             dimension "edition"
             applicationId "com.bedrockoptimizer.host"
-            versionName "0.4.3-host"
+            versionName "0.4.4-host"
             buildConfigField "String", "BO_EDITION", "\"host\""
         }
     }
