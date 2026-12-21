@@ -1,12 +1,12 @@
 # Build directories and packaged artifacts
-build/
-build-*/
-dist/
-cmake-build-*/
-out/
+/build/
+/build-*/
+/dist/
+/cmake-build-*/
+/out/
 
 # Generated config outputs
-generated-config/
+/generated-config/
 
 # IDE and editor files
 .vscode/
