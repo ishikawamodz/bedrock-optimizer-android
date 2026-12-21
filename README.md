@@ -4,15 +4,19 @@ A clean-room, Apache-2.0 licensed, performance-only native Android (`arm64-v8a`)
 
 > **Honest Scope**: Bedrock Optimizer is strictly a **performance-only** engineering project intended for singleplayer worlds and private SMP servers. It includes zero gameplay modifications, zero cheats/exploits, and zero Google Play licensing or MSAL authentication bypasses.
 
-## Current Milestone: `v0.4.0` (Milestone L3A — Dual-Flavor Android Launcher APK Foundation + Zero-Config Bundled Optimizer)
+## Current Milestone: `v0.4.1` (Milestone L3A.1 — Launch Blocker Fix, Reliable `.mcworld` Import, Updater/Rebrand & Distinct Flavor Icons)
 
-Milestone L3A ships both standalone `.levipack` mod archives **and** two side-by-side installable `arm64-v8a` Android launcher APKs with `libbedrock_optimizer.so` pre-bundled and pre-configured per edition:
+Milestone L3A.1 stabilizes both standalone `.levipack` mod archives **and** two side-by-side installable `arm64-v8a` Android launcher APKs with `libbedrock_optimizer.so` pre-bundled and pre-configured per edition:
 
 - **Two Side-by-Side Installable Launcher Flavors (`launcher/`)**:
-  - **Bedrock Optimizer (`Client Edition`)**: `io.github.ishikawamodz.bedrockoptimizer.client` (`0.4.0-client`), emerald/cyan dark theme, `android:appCategory="game"`, pre-bundled with `"profile": "client"`.
-  - **Bedrock Optimizer Host (`Host Edition`)**: `io.github.ishikawamodz.bedrockoptimizer.host` (`0.4.0-host`), amber/obsidian AMOLED theme, pre-bundled with `"profile": "host"` (`trigger_mode: "manual"`, `max_present_fps: 8`, `render_every_n_frames: 0`, `blackout_clear: true`, `double_tap_to_wake: true`, `show_blackout_button: true`).
-  - Preserves upstream `namespace 'org.levimc.launcher'` for 100% JNI compatibility while scoping all `FileProvider` and init provider authorities to `${applicationId}.*` so `client`, `host`, and official `org.levimc.launcher` coexist cleanly on Android 9–16.
-- **Privacy-First Telemetry Removal**: Strips upstream `google-services`, `firebase-crashlytics`, `firebase-analytics`, launcher FCM push service, and private Discord Social SDK AAR. Local `xCrash` crash capture and Google Play / MSAL verification remain intact.
+  - **Bedrock Optimizer (`Client Edition`)**: `com.bedrockoptimizer.client` (`0.4.1-client`), emerald/cyan dark theme + geometric cube/bolt adaptive icon, `android:appCategory="game"`, pre-bundled with `"profile": "client"`.
+  - **Bedrock Optimizer Host (`Host Edition`)**: `com.bedrockoptimizer.host` (`0.4.1-host`), amber/obsidian AMOLED theme + geometric server-cube adaptive icon, pre-bundled with `"profile": "host"` (`trigger_mode: "manual"`, `max_present_fps: 8`, `render_every_n_frames: 0`, `blackout_clear: true`, `double_tap_to_wake: true`, `show_blackout_button: true`).
+  - Preserves upstream `namespace 'org.levimc.launcher'` for 100% JNI compatibility while scoping all `FileProvider` and init provider authorities to `${applicationId}.*` (`com.bedrockoptimizer.client.fileprovider` / `com.bedrockoptimizer.host.fileprovider`) so `client`, `host`, and official `org.levimc.launcher` coexist cleanly on Android 9–16.
+- **Complete Native Library Closure & Privacy-First Stripping**:
+  - Strips upstream `google-services`, `firebase-crashlytics`, `firebase-analytics`, launcher FCM push service, private `discord_partner_sdk.aar`, and unused `com.discord` queries.
+  - Ships a clean-room Apache-2.0 `libdiscord_partner_sdk.so` ABI shim (`__emutls_get_address` + 536 no-op `Discord_*` entry points, 16 KB aligned, zero networking/telemetry) satisfying `libgxcore.so`'s `BIND_NOW` dependency so `NativeImageGuard` prepares `libc++_shared.so` and launches Minecraft cleanly on Android API 28–36.
+- **Reliable `.mcworld` Import & Clean Rebrand**:
+  - Aligns `WorldManager`, `ContentManager`, `IntentHandler`, `ResourcepackHandler`, and in-game SAF picker/intent handling with the active instance's isolated or shared `minecraftWorlds/` storage, unwraps wrapper-folder `.mcworld` archives, rejects zip-slip/invalid archives atomically, and routes release update checks exclusively to `ishikawamodz/bedrock-optimizer-android`.
 - **Zero-Config Bundled Optimizer Sync (`BundledOptimizerSync`)**: Automatically stages `libbedrock_optimizer.so`, `manifest.json`, and `config/config.schema.json` into each instance's `mods/` folder, deduplicates by `entry == "libbedrock_optimizer.so"`, writes flavor-specific `config/config.json` only on first install (preserving user edits across launcher upgrades), and respects explicit user disable.
 - **Layer 1 Native C++20 Mod (`core/`, `src/`)**:
   - Dynamic `dlopen(..., RTLD_NOLOAD | RTLD_LAZY)` + `dlsym` Vulkan & EGL/GLES hooks with zero graphics/`libminecraftpe.so` `DT_NEEDED` dependencies and zero `libminecraftpe.so` hooks.
@@ -28,7 +32,8 @@ Milestone L3A ships both standalone `.levipack` mod archives **and** two side-by
   - **L2A (`v0.3.0`)**: Host manual `#000000` AMOLED blackout floating button + double-tap-to-wake (schema v4), instant wake pacer interrupt, clean telemetry transition resets, and zero-root read-only single-pass ARM64 `ADRP+ADD` engine xref resolver.
 - **Phase C (Dual-Flavor Android Launcher)**:
   - **L3A (`v0.4.0`)**: Apache-2.0 dual-flavor `client` + `host` launcher APK foundation under `launcher/`, Firebase/Crashlytics removal, `BundledOptimizerSync` + JVM unit tests, dual `-client`/`-host` `.levipack` archives, optional deterministic signing, and 3-job CI.
-  - **L3B (`v0.4.1+`)**: Custom native Android floating OLED overlay, JNI telemetry bridge, and `.mcworld` scoped-storage import fix.
+  - **L3A.1 (`v0.4.1`)**: `NativeImageGuard` / `libgxcore.so` launch blocker fix via clean-room `libdiscord_partner_sdk.so` ABI shim, reliable `.mcworld` import (launcher + `IntentHandler` + in-game SAF picker), `GithubReleaseUpdater` repo/SemVer fix, `com.bedrockoptimizer.client`/`.host` package IDs, complete user-facing rebrand + distinct flavor icons, and unclipped landscape top navbar.
+  - **L3B (`v0.5.0+`)**: Custom native Android floating OLED blackout overlay and JNI telemetry HUD bridge.
 
 ## Requirements
 
@@ -60,8 +65,8 @@ ctest --test-dir build-host --output-on-failure
 ```
 
 Outputs in `dist/`:
-- `dist/bedrock_optimizer-0.4.0-arm64-v8a-client.levipack`
-- `dist/bedrock_optimizer-0.4.0-arm64-v8a-host.levipack`
+- `dist/bedrock_optimizer-0.4.1-arm64-v8a-client.levipack`
+- `dist/bedrock_optimizer-0.4.1-arm64-v8a-host.levipack`
 - `dist/SHA256SUMS.txt`
 
 ### 3. Run Launcher JVM Unit Tests & Build Dual-Flavor APKs

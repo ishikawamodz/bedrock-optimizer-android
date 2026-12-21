@@ -4,14 +4,40 @@ All notable changes to Bedrock Optimizer Android are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-21
+
+### Fixed
+- **Milestone L3A.1 — `NativeImageGuard` Launch Blocker, `.mcworld` World Import Reliability, Updater/Rebrand, Package ID Rename & Unclipped Landscape Navbar**:
+  - **`NativeImageGuard` Launch Blocker (`Failed to prepare libc++_shared.so`)**:
+    - Resolved the exact root cause where prebuilt `libgxcore.so` (`BIND_NOW`) declared `DT_NEEDED: libdiscord_partner_sdk.so` and imported 536 `Discord_*` symbols plus `__emutls_get_address` after `discord_partner_sdk.aar` was stripped in L3A.
+    - Added a 100% clean-room Apache-2.0 `libdiscord_partner_sdk.so` ABI shim (`launcher/app/src/main/cpp/discord_stub/`, 16 KB aligned, zero networking/telemetry) providing a spec-compliant POSIX `pthread_key_t` `__emutls_get_address` implementation and all 536 no-op `Discord_*` entry points.
+    - Updated `NativeBridgeHelper` and `NativeImageGuard` to capture and include the actual `Throwable` class and message on any library load failure.
+    - Added an automated `lib/arm64-v8a/` `AArch64` + `DT_NEEDED` + `libgxcore.so` symbol closure check to `.github/workflows/ci.yml`.
+  - **`.mcworld` World Import Reliability (Launcher + `IntentHandler` + In-Game SAF Picker)**:
+    - Aligned `WorldManager.setCurrentVersion()` and `ContentManager.setCurrentVersion()` with the active instance's isolated or shared `minecraftWorlds/` directory via `LauncherStorage.getActiveWorldsDir()`.
+    - Hardened `ContentArchive.importWorldArchive()` and `MinecraftImportArchive` to support both flat-root and wrapper-folder `.mcworld` archives, skip `__MACOSX/` metadata, reject zip-slip and invalid archives missing `level.dat` atomically, and prevent clobbering existing worlds.
+    - Updated `IntentHandler` + `ResourcepackHandler` to preserve `FLAG_GRANT_READ_URI_PERMISSION`, import `.mcworld`/`.mctemplate` intents directly into the active instance's `minecraftWorlds/` folder when Minecraft is not running, and stage pack intents cleanly before launch.
+    - Fixed `com.mojang.minecraftpe.MainActivity` (`processIntent`, `copyFromPickedFile`, `onPickFileSuccess`, `onActivityResult`) to resolve SAF `DISPLAY_NAME`, use isolated `getCacheDir()` with a 256 KB streaming buffer off the UI thread, and invoke `nativeOnPickFileCanceled()` on error so in-game imports never hang on `"World import started..."`.
+    - Added `WorldImportReliabilityTest` (6 JVM tests).
+  - **Upstream `LiteLDev` Release Updater Elimination**:
+    - Pointed `GithubReleaseUpdater`, `MainActivity`, and `SettingsActivity` strictly to `ishikawamodz/bedrock-optimizer-android`, normalized `-client`/`-host` flavor suffixes before SemVer comparison, treated HTTP 404 silently, selected the matching flavor `.apk` asset, and suppressed repeat launch popups after tapping `Cancel` within the same session.
+    - Added `GithubReleaseUpdaterTest` (3 JVM tests).
+  - **Clipped Landscape Top Navbar**:
+    - Compacted `shell_navbar.xml` brand mark (`BedrockOpt` / `BedrockHost`), moved the full `Client Edition` / `Host Edition` pill badge to `activity_main.xml`'s Home hero card, and added graceful natural-width fallback to `CenteredNavbarLayout.java` so all 5 tabs (`Launch`, `Download`, `Instances`, `About`, `Settings`) render unclipped on landscape phones.
+
+### Changed
+- **Package IDs Renamed**: Updated product flavors to `com.bedrockoptimizer.client` (`0.4.1-client`) and `com.bedrockoptimizer.host` (`0.4.1-host`) while preserving `namespace 'org.levimc.launcher'` and side-by-side `.fileprovider` authorities.
+- **Complete User-Facing Rebrand & Distinct Flavor Vector Icons**:
+  - Replaced user-facing `"LeviLauncher"` / `"Levi Launcher"` strings across all 54 locale XML files, `launcher/resources/launcher/changelog.json`, `DownloadCreatorNotice`, and `InstanceBackupManager` backup folder path while keeping explicit Apache-2.0 upstream attribution to `LiteLDev/LeviLauncher-Android v1.7.8` in About, EULA notice body, `NOTICE`, and `launcher/NOTICE`.
+  - Replaced inherited green-leaf adaptive icons with distinct clean vector adaptive icons and brand marks per flavor (emerald/cyan cube+bolt for `client`; amber/obsidian server block for `host`).
+- **Hygiene & Version Bump**: Removed unused `com.discord` queries (`AndroidManifest.xml`) and ProGuard keep rule (`proguard-rules.pro`); bumped version consistently to `0.4.1`.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added
 - **Milestone L3A — Apache-2.0 Dual-Flavor Android Launcher APK Foundation (`client` + `host`), Zero-Config Bundled Mod Sync & Dual `.levipack` Packaging**:
   - **Dual-Flavor Android Launcher (`launcher/`)** based on `LiteLDev/LeviLauncher-Android v1.7.8` (Apache-2.0) with pinned git submodules (`preloader-android` `cc08b40a` and `microsoft/libHttpClient` `f8ae1d9c`):
-    - Preserves `namespace 'org.levimc.launcher'` so all `Java_org_levimc_launcher_*` JNI bindings resolve cleanly while splitting Gradle `edition` product flavors:
-      - `client`: `io.github.ishikawamodz.bedrockoptimizer.client`, `"Bedrock Optimizer"`, `0.4.0-client`, emerald/cyan dark branding, `android:appCategory="game"`.
-      - `host`: `io.github.ishikawamodz.bedrockoptimizer.host`, `"Bedrock Optimizer Host"`, `0.4.0-host`, amber/obsidian AMOLED branding.
+    - Preserves `namespace 'org.levimc.launcher'` so all `Java_org_levimc_launcher_*` JNI bindings resolve cleanly while splitting Gradle `edition` product flavors (`client` and `host`, later renamed to `com.bedrockoptimizer.client` and `com.bedrockoptimizer.host` in `v0.4.1`).
     - Side-by-side installable alongside official `org.levimc.launcher` (all merged provider authorities use `${applicationId}.*`).
     - Stripped `google-services`, `firebase-crashlytics`, `firebase-analytics`, `LauncherNewsMessagingService`, and private `discord_partner_sdk.aar` while keeping local `xCrash` crash logs, Google Play Minecraft install verification, and MSAL authentication intact.
     - Added navbar `Client Edition` / `Host Edition` badge, flavor-default accent colors in `PersonalizationManager`, clear Apache-2.0 attribution in the About screen + `launcher/NOTICE`, and optional deterministic signing via `BO_KEYSTORE_*` environment variables.

@@ -340,6 +340,35 @@ public final class LauncherStorage {
         };
     }
 
+    public static FeatureSettings.StorageType getSavedContentStorageType(Context context, boolean versionIsolation) {
+        FeatureSettings.StorageType saved = FeatureSettings.StorageType.INTERNAL;
+        if (context != null) {
+            String raw = context.getSharedPreferences("content_management", Context.MODE_PRIVATE)
+                    .getString("storage_type", "INTERNAL");
+            if (raw != null) {
+                try {
+                    saved = FeatureSettings.StorageType.valueOf(raw);
+                } catch (IllegalArgumentException ignored) {
+                    saved = FeatureSettings.StorageType.INTERNAL;
+                }
+            }
+        }
+        return normalizeContentStorageType(saved, versionIsolation);
+    }
+
+    public static File getActiveContentGameDataDir(Context context, org.levimc.launcher.core.versions.GameVersion version) {
+        if (context == null || version == null) {
+            return null;
+        }
+        FeatureSettings.StorageType resolved = getSavedContentStorageType(context, version.versionIsolation);
+        return getContentGameDataDir(context, version.getStorageProfileId(), resolved);
+    }
+
+    public static File getActiveWorldsDir(Context context, org.levimc.launcher.core.versions.GameVersion version) {
+        File gameDataDir = getActiveContentGameDataDir(context, version);
+        return gameDataDir == null ? null : new File(gameDataDir, "minecraftWorlds");
+    }
+
     public static File getStorageDataRoot(Context context, String profileId, boolean versionIsolation) {
         return versionIsolation
                 ? getProfileDataRoot(context, profileId)

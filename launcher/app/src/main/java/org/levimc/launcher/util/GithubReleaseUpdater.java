@@ -30,36 +30,127 @@ import okhttp3.Response;
 
 public class GithubReleaseUpdater {
     private static final String TAG = "GithubReleaseUpdater";
+    public static final String DEFAULT_OWNER = "ishikawamodz";
+    public static final String DEFAULT_REPO = "bedrock-optimizer-android";
     private static final String GITHUB_LATEST_API = "https://api.github.com/repos/%s/%s/releases/latest";
     private static final String APK_ASSET_KEYWORD = ".apk";
     private static final String PREF_IGNORED_VERSION = "update_ignored_version";
+    private static volatile boolean sessionDismissed = false;
+
     private final Activity activity;
     private final String owner;
     private final String repo;
     private final OkHttpClient client = new OkHttpClient();
     private ActivityResultLauncher<Intent> permissionResultLauncher;
 
+    public GithubReleaseUpdater(Activity activity,
+                                ActivityResultLauncher<Intent> permissionResultLauncher) {
+        this(activity, DEFAULT_OWNER, DEFAULT_REPO, permissionResultLauncher);
+    }
+
     public GithubReleaseUpdater(Activity activity, String owner, String repo,
                                 ActivityResultLauncher<Intent> permissionResultLauncher) {
         this.activity = activity;
-        this.owner = owner;
-        this.repo = repo;
+        this.owner = (owner == null || owner.trim().isEmpty()) ? DEFAULT_OWNER : owner.trim();
+        this.repo = (repo == null || repo.trim().isEmpty()) ? DEFAULT_REPO : repo.trim();
         this.permissionResultLauncher = permissionResultLauncher;
     }
 
+    public String getOwner() {
+        return owner;
+    }
+
+    public String getRepo() {
+        return repo;
+    }
+
+    public static boolean isSessionDismissed() {
+        return sessionDismissed;
+    }
+
+    static void markSessionDismissed() {
+        sessionDismissed = true;
+    }
+
+    static void resetSessionDismissed() {
+        sessionDismissed = false;
+    }
+
+    public static String normalizeVersion(String raw) {
+        if (raw == null) {
+            return "0.0.0";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("v") || trimmed.startsWith("V")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        int dash = trimmed.indexOf('-');
+        if (dash >= 0) {
+            trimmed = trimmed.substring(0, dash);
+        }
+        int plus = trimmed.indexOf('+');
+        if (plus >= 0) {
+            trimmed = trimmed.substring(0, plus);
+        }
+        return trimmed.isEmpty() ? "0.0.0" : trimmed;
+    }
+
     public static int compareVersion(String a, String b) {
-        a = a.startsWith("v") ? a.substring(1) : a;
-        b = b.startsWith("v") ? b.substring(1) : b;
-        String[] x = a.split("\\.");
-        String[] y = b.split("\\.");
+        String normA = normalizeVersion(a);
+        String normB = normalizeVersion(b);
+        String[] x = normA.split("\\.");
+        String[] y = normB.split("\\.");
         int len = Math.max(x.length, y.length);
         for (int i = 0; i < len; i++) {
-            int vi = i < x.length ? Integer.parseInt(x[i]) : 0;
-            int vj = i < y.length ? Integer.parseInt(y[i]) : 0;
+            int vi = i < x.length ? parseSegment(x[i]) : 0;
+            int vj = i < y.length ? parseSegment(y[i]) : 0;
             if (vi > vj) return 1;
             if (vi < vj) return -1;
         }
         return 0;
+    }
+
+    public static boolean isUpdateAvailable(String latestTag, String localVersion) {
+        return compareVersion(latestTag, localVersion) > 0;
+    }
+
+    private static int parseSegment(String segment) {
+        if (segment == null || segment.isEmpty()) {
+            return 0;
+        }
+        String digits = segment.replaceAll("[^0-9].*$", "");
+        if (digits.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static String selectApkDownloadUrl(JSONArray assets, String edition) {
+        if (assets == null) {
+            return null;
+        }
+        String flavorSuffix = (edition != null && !edition.trim().isEmpty())
+                ? "-" + edition.trim().toLowerCase(java.util.Locale.ROOT) + APK_ASSET_KEYWORD
+                : null;
+        String fallback = null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset == null) continue;
+            String name = asset.optString("name", "");
+            String url = asset.optString("browser_download_url", "");
+            if (url.isEmpty() || !name.endsWith(APK_ASSET_KEYWORD)) continue;
+            if (flavorSuffix != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(flavorSuffix)) {
+                return url;
+            }
+            if (fallback == null) {
+                fallback = url;
+            }
+        }
+        return fallback;
     }
 
     public void checkUpdate() {
@@ -73,30 +164,31 @@ public class GithubReleaseUpdater {
 
             @Override
             public void onResponse(Call call, Response response) {
-                try {
-                    String body = response.body().string();
-                    JSONObject json = new JSONObject(body);
-                    String latestVersion = json.getString("tag_name");
-                    JSONArray assets = json.getJSONArray("assets");
-                    String downloadUrl = null;
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject asset = assets.getJSONObject(i);
-                        String name = asset.getString("name");
-                        if (name.endsWith(APK_ASSET_KEYWORD)) {
-                            downloadUrl = asset.getString("browser_download_url");
-                            break;
-                        }
+                try (Response res = response) {
+                    if (res.code() == 404 || !res.isSuccessful() || res.body() == null) {
+                        return;
                     }
+                    String body = res.body().string();
+                    JSONObject json = new JSONObject(body);
+                    String latestVersion = json.optString("tag_name", "");
+                    if (latestVersion.isEmpty()) {
+                        return;
+                    }
+                    JSONArray assets = json.optJSONArray("assets");
+                    String downloadUrl = selectApkDownloadUrl(assets, org.levimc.launcher.BuildConfig.BO_EDITION);
                     if (downloadUrl == null) {
-                        Log.e(TAG, "No APK asset found in release.");
+                        Log.i(TAG, "No APK asset found in release " + latestVersion);
                         return;
                     }
                     String localVersion = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
-                    if (compareVersion(latestVersion, localVersion) > 0) {
+                    if (isUpdateAvailable(latestVersion, localVersion)) {
                         showUpdateDialog(latestVersion, downloadUrl);
                     } else {
-                        activity.runOnUiThread(() ->
-                                Toast.makeText(activity, activity.getString(R.string.already_latest_version, localVersion), Toast.LENGTH_SHORT).show());
+                        activity.runOnUiThread(() -> {
+                            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                                Toast.makeText(activity, activity.getString(R.string.already_latest_version, localVersion), Toast.LENGTH_SHORT).show();
+                            }
+                        });
                     }
                 } catch (Exception e) {
                     Log.e(TAG, "Parse error: " + e.getMessage());
@@ -106,6 +198,9 @@ public class GithubReleaseUpdater {
     }
 
     public void checkUpdateOnLaunch() {
+        if (sessionDismissed) {
+            return;
+        }
         String url = String.format(GITHUB_LATEST_API, owner, repo);
         Request request = new Request.Builder().url(url).build();
         client.newCall(request).enqueue(new Callback() {
@@ -116,29 +211,28 @@ public class GithubReleaseUpdater {
 
             @Override
             public void onResponse(Call call, Response response) {
-                try {
-                    String body = response.body().string();
-                    JSONObject json = new JSONObject(body);
-                    String latestVersion = json.getString("tag_name");
-                    JSONArray assets = json.getJSONArray("assets");
-                    String downloadUrl = null;
-                    for (int i = 0; i < assets.length(); i++) {
-                        JSONObject asset = assets.getJSONObject(i);
-                        String name = asset.getString("name");
-                        if (name.endsWith(APK_ASSET_KEYWORD)) {
-                            downloadUrl = asset.getString("browser_download_url");
-                            break;
-                        }
+                try (Response res = response) {
+                    if (res.code() == 404 || !res.isSuccessful() || res.body() == null) {
+                        return;
                     }
+                    String body = res.body().string();
+                    JSONObject json = new JSONObject(body);
+                    String latestVersion = json.optString("tag_name", "");
+                    if (latestVersion.isEmpty()) {
+                        return;
+                    }
+                    JSONArray assets = json.optJSONArray("assets");
+                    String downloadUrl = selectApkDownloadUrl(assets, org.levimc.launcher.BuildConfig.BO_EDITION);
                     if (downloadUrl == null) {
-                        Log.e(TAG, "No APK asset found in release.");
+                        Log.i(TAG, "No APK asset found in release " + latestVersion);
                         return;
                     }
                     String localVersion = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
                     SharedPreferences prefs = activity.getSharedPreferences("no_update_version", Context.MODE_PRIVATE);
                     String ignoredVersion = prefs.getString(PREF_IGNORED_VERSION, "");
 
-                    if (compareVersion(latestVersion, localVersion) > 0
+                    if (!sessionDismissed
+                            && isUpdateAvailable(latestVersion, localVersion)
                             && !ignoredVersion.equals(latestVersion)) {
                         showUpdateDialogWithIgnore(latestVersion, downloadUrl);
                     }
@@ -151,31 +245,38 @@ public class GithubReleaseUpdater {
 
     private void showUpdateDialog(String version, String url) {
         activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
             CustomAlertDialog dialog = new CustomAlertDialog(activity);
             dialog.setTitleText(activity.getString(R.string.new_version_found, version));
             dialog.setMessage(activity.getString(R.string.update_question));
             dialog.setPositiveButton(activity.getString(R.string.download_update), (d) -> downloadApk(url));
-            dialog.setNegativeButton(activity.getString(R.string.cancel), null);
+            dialog.setNegativeButton(activity.getString(R.string.cancel), (d) -> markSessionDismissed());
             dialog.show();
         });
     }
 
     private void showUpdateDialogWithIgnore(String version, String url) {
         activity.runOnUiThread(() -> {
+            if (sessionDismissed || activity.isFinishing() || activity.isDestroyed()) return;
             CustomAlertDialog dialog = new CustomAlertDialog(activity);
             dialog.setTitleText(activity.getString(R.string.new_version_found, version));
             dialog.setMessage(activity.getString(R.string.update_question));
             dialog.setPositiveButton(activity.getString(R.string.download_update), (d) -> downloadApk(url));
-            dialog.setNegativeButton(activity.getString(R.string.cancel), null);
+            dialog.setNegativeButton(activity.getString(R.string.cancel), (d) -> markSessionDismissed());
             dialog.setNeutralButton(activity.getString(R.string.ignore_this_version), (d) -> ignoreThisVersion(version));
             dialog.show();
         });
     }
 
     private void ignoreThisVersion(String version) {
+        markSessionDismissed();
         SharedPreferences prefs = activity.getSharedPreferences("no_update_version", Context.MODE_PRIVATE);
         prefs.edit().putString(PREF_IGNORED_VERSION, version).apply();
-        activity.runOnUiThread(() -> Toast.makeText(activity, activity.getString(R.string.version_ignored), Toast.LENGTH_SHORT).show());
+        activity.runOnUiThread(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                Toast.makeText(activity, activity.getString(R.string.version_ignored), Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void downloadApk(String url) {

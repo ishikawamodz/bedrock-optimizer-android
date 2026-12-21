@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Bedrock Optimizer Host</string>
+    <string name="bo_navbar_title" translatable="false">BedrockHost</string>
     <string name="bo_edition_badge" translatable="false">Host Edition</string>
+    <string name="eula_title">Bedrock Optimizer Host License &amp; Notice</string>
+    <string name="eula_message"><b>Welcome to Bedrock Optimizer Host</b>\n\nBy using this software you agree to:\n\n• This is an <b>unofficial</b> Minecraft launcher &amp; dedicated host optimizer\n• You must own a <b>licensed</b> copy of Minecraft\n• Any form of piracy or cheating is prohibited\n• Mods/resource packs are used at your own risk\n• Not affiliated with Mojang/Microsoft\n• Licensed under Apache-2.0; built on LiteLDev/LeviLauncher-Android v1.7.8\n\nContinued use constitutes agreement</string>
     <string name="misc_about_subtitle">Bedrock Optimizer (Host Edition) — Built on LiteLDev/LeviLauncher-Android v1.7.8 (Apache-2.0)</string>
     <string name="about_subtitle">Bedrock Optimizer (Host Edition) — Built on LiteLDev/LeviLauncher-Android v1.7.8 (Apache-2.0)</string>
 </resources>

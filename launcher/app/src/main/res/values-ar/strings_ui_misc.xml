@@ -4,13 +4,13 @@
     <string name="misc_about_authors">المؤلفون والمشرفون</string>
     <string name="misc_about_maintainer_role">مشرف LeviLauncher</string>
     <string name="misc_about_thanks">شكر خاص</string>
-    <string name="misc_about_thanks_desc">شكر خاص للأفراد والمشاريع التي تدعم LeviLauncher.</string>
+    <string name="misc_about_thanks_desc">شكر خاص للأفراد والمشاريع التي تدعم Bedrock Optimizer.</string>
     <string name="misc_about_rhymc">RhyMC</string>
     <string name="misc_about_website">الموقع الإلكتروني</string>
     <string name="misc_about_sponsors">الداعمون (الرعاة)</string>
     <string name="misc_about_sponsors_desc">شكرًا لجميع الرعاة والداعمين لتطوير المشروع!</string>
     <string name="misc_about_github_org">منظمة LiteLDev</string>
-    <string name="misc_about_contribute_desc">نرحب بالمساهمات عبر Issues أو Pull Requests لتحسين LeviLauncher.</string>
+    <string name="misc_about_contribute_desc">نرحب بالمساهمات عبر Issues أو Pull Requests لتحسين Bedrock Optimizer.</string>
 
     <!-- Accounts -->
     <string name="misc_accounts_title">حساب Microsoft</string>
@@ -18,6 +18,6 @@
     <string name="misc_accounts_list">الحسابات</string>
     <string name="misc_accounts_current">الحساب الحالي</string>
     <string name="misc_accounts_disabled_title">إدارة الحسابات متوقفة</string>
-    <string name="misc_accounts_disabled_desc">فعّل «تسجيل الدخول إلى Minecraft باستخدام LeviLauncher» في الإعدادات لإدارة حسابات Microsoft.</string>
+    <string name="misc_accounts_disabled_desc">فعّل «تسجيل الدخول إلى Minecraft باستخدام Bedrock Optimizer» في الإعدادات لإدارة حسابات Microsoft.</string>
     <string name="misc_accounts_go_settings">الانتقال إلى الإعدادات</string>
 </resources>

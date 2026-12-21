@@ -40,10 +40,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:ignore="RequestInstallPackagesPolicy" />
     <queries>
-        <package android:name="com.discord" />
-        <intent>
-            <action android:name="com.discord.socialsdk.rpc.IDiscordRpcService" />
-        </intent>
         <package android:name="com.mojang.minecraftpe" />
         <intent>
             <action android:name="android.intent.action.VIEW" />

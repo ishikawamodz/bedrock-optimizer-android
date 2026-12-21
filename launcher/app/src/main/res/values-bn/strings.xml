@@ -30,7 +30,7 @@
     <string name="about_title">☕ পরিচিতি</string>
     <string name="copyright">©2024–2026 LeviMC. সর্বস্বত্ব সংরক্ষিত।</string>
     <string name="font_license">এই অ্যাপে Misans ফন্ট ব্যবহৃত হয়।</string>
-    <string name="about_footer_github">GitHub: https://github.com/LiteLDev/LeviLauncher-Android</string>
+    <string name="about_footer_github">GitHub: https://github.com/ishikawamodz/bedrock-optimizer-android</string>
     <string name="quick_actions_title">দ্রুত কাজ</string>
     <string name="content_mgmt_section_title">কনটেন্ট পরিচালনা</string>
     <string name="misc_section_title">বিবিধ</string>
@@ -179,8 +179,8 @@
 
     <string name="error_no_browser">কোনো ব্রাউজার নেই</string>
     <!-- License & Security -->
-    <string name="eula_title">LeviLauncher লাইসেন্স চুক্তি</string>
-    <string name="eula_message"><b>LeviLauncher-এ স্বাগতম</b>\n\nএই সফটওয়্যার ব্যবহার করে আপনি সম্মত হচ্ছেন যে:\n\n• এটি একটি <b>অনানুষ্ঠানিক</b> Minecraft লঞ্চার\n• আপনার <b>লাইসেন্সপ্রাপ্ত</b> Minecraft থাকতে হবে\n• যেকোনো ধরনের পাইরেসি ও চিটিং নিষিদ্ধ\n• মড ও রিসোর্স প্যাক নিজ দায়িত্বে ব্যবহার করবেন\n• Mojang/Microsoft-এর সঙ্গে সংশ্লিষ্ট নয়\n\nব্যবহার চালিয়ে যাওয়া মানে চুক্তিতে সম্মতি দেওয়া।</string>
+    <string name="eula_title">Bedrock Optimizer লাইসেন্স চুক্তি</string>
+    <string name="eula_message"><b>Bedrock Optimizer-এ স্বাগতম</b>\n\nএই সফটওয়্যার ব্যবহার করে আপনি সম্মত হচ্ছেন যে:\n\n• এটি একটি <b>অনানুষ্ঠানিক</b> Minecraft লঞ্চার\n• আপনার <b>লাইসেন্সপ্রাপ্ত</b> Minecraft থাকতে হবে\n• যেকোনো ধরনের পাইরেসি ও চিটিং নিষিদ্ধ\n• মড ও রিসোর্স প্যাক নিজ দায়িত্বে ব্যবহার করবেন\n• Mojang/Microsoft-এর সঙ্গে সংশ্লিষ্ট নয়\n\nব্যবহার চালিয়ে যাওয়া মানে চুক্তিতে সম্মতি দেওয়া।</string>
     <string name="eula_agree">গ্রহণ করুন</string>
     <string name="eula_exit">প্রত্যাখ্যান করুন</string>
 
@@ -237,7 +237,7 @@
     <string name="instance_delete_confirm_title">ইনস্ট্যান্স মুছুন</string>
     <string name="instance_delete_confirm_msg">এই ইনস্ট্যান্সটি মুছতে চান? ওয়ার্ল্ডসহ সব ডেটা স্থায়ীভাবে মুছে যাবে।</string>
     <string name="instance_backup_title">ইনস্ট্যান্স ব্যাকআপ</string>
-    <string name="instance_backup_desc">Download/LeviLauncher/Backups-এ এই ইনস্ট্যান্সের সম্পূর্ণ ব্যাকআপ তৈরি করুন।</string>
+    <string name="instance_backup_desc">Downloads/BedrockOptimizer/Backups-এ এই ইনস্ট্যান্সের সম্পূর্ণ ব্যাকআপ তৈরি করুন।</string>
     <string name="instance_backup_button">ইনস্ট্যান্স ব্যাকআপ</string>
     <string name="instance_backup_confirm_message">এখন সম্পূর্ণ ব্যাকআপ তৈরি করবেন? ব্যাকআপের সময় ফাইল পরিবর্তন এড়াতে Minecraft চালু থাকলে আগে বন্ধ করুন।</string>
     <string name="instance_backup_in_progress">ইনস্ট্যান্স ব্যাকআপ হচ্ছে…</string>
@@ -536,9 +536,9 @@
     <string name="ms_device_code_login_desc">ডিভাইস কোড আগে থেকে পূরণ করা প্রাইভেট ব্রাউজার সেশন খুলুন।</string>
     <string name="ms_webview_login">অ্যাপের ভেতরে সাইন ইন খুলুন</string>
     <string name="ms_webview_option_title">বিল্ট-ইন WebView</string>
-    <string name="ms_webview_login_desc">LeviLauncher না ছেড়েই সাইন ইন করুন। ব্রাউজার পদ্ধতি অনুপলভ্য হলে এটি ব্যবহার করুন।</string>
+    <string name="ms_webview_login_desc">Bedrock Optimizer না ছেড়েই সাইন ইন করুন। ব্রাউজার পদ্ধতি অনুপলভ্য হলে এটি ব্যবহার করুন।</string>
     <string name="ms_device_code_title">ডিভাইস কোড দিয়ে সাইন ইন</string>
-    <string name="ms_device_code_instructions">Microsoft-এর ডিভাইস সাইন ইন পেজ খুলে এই কোড লিখুন, তারপর অ্যাক্সেস অনুমোদন করুন। LeviLauncher স্বয়ংক্রিয়ভাবে শেষ করবে।</string>
+    <string name="ms_device_code_instructions">Microsoft-এর ডিভাইস সাইন ইন পেজ খুলে এই কোড লিখুন, তারপর অ্যাক্সেস অনুমোদন করুন। Bedrock Optimizer স্বয়ংক্রিয়ভাবে শেষ করবে।</string>
     <string name="ms_device_code_label">Microsoft ডিভাইস কোড</string>
     <string name="ms_device_code_requesting">নিরাপদ কোডের অনুরোধ হচ্ছে…</string>
     <string name="ms_device_code_waiting_code">--------</string>
@@ -552,7 +552,7 @@
     <string name="ms_device_code_copied">কোড কপি হয়েছে</string>
     <string name="ms_device_code_open_browser">Microsoft সাইন ইন খুলুন</string>
     <string name="ms_device_code_step_title">ব্রাউজারে সাইন ইন শেষ করুন</string>
-    <string name="ms_device_code_browser_note">LeviLauncher ডিফল্ট ব্রাউজারে প্রাইভেট সেশন খুলে স্বয়ংক্রিয়ভাবে কোড পূরণ করে এবং নতুন Microsoft সাইন ইন চায়।</string>
+    <string name="ms_device_code_browser_note">Bedrock Optimizer ডিফল্ট ব্রাউজারে প্রাইভেট সেশন খুলে স্বয়ংক্রিয়ভাবে কোড পূরণ করে এবং নতুন Microsoft সাইন ইন চায়।</string>
     <string name="ms_choose_other_method">অন্য পদ্ধতি</string>
     <string name="ms_no_browser">এই ডিভাইসে কোনো ব্রাউজার নেই।</string>
     <string name="ms_default_browser_no_private_mode">ডিফল্ট ব্রাউজার প্রাইভেট সাইন ইন সমর্থন করে না। আপডেট করুন বা WebView লগইন ব্যবহার করুন।</string>
@@ -565,14 +565,14 @@
     <string name="ms_active_badge">সক্রিয়</string>
     <string name="ms_account_subtitle_format">ব্যবহারকারী ID: %1$s • আপডেট: %2$s</string>
     <string name="xbox_avatar">Xbox অ্যাভাটার</string>
-    <string name="launcher_managed_mc_login">LeviLauncher দিয়ে Minecraft-এ সাইন ইন</string>
+    <string name="launcher_managed_mc_login">Bedrock Optimizer দিয়ে Minecraft-এ সাইন ইন</string>
     <string name="dialog_title_login_required">সাইন ইন প্রয়োজন</string>
     <string name="dialog_message_login_required">লঞ্চার-পরিচালিত লগইন চালু, কিন্তু কোনো অ্যাকাউন্ট সাইন ইন নেই। সাইন ইন করতে অ্যাকাউন্টে যান।</string>
     <string name="go_to_accounts">অ্যাকাউন্টসমূহ</string>
     <string name="disable_launcher_login_and_continue">বন্ধ করুন</string>
 
     <string name="ms_feature_disabled_title">ফিচার বন্ধ</string>
-    <string name="ms_feature_disabled_desc">Microsoft অ্যাকাউন্ট পরিচালনার জন্য সেটিংসে “LeviLauncher দিয়ে Minecraft-এ সাইন ইন” চালু করুন।</string>
+    <string name="ms_feature_disabled_desc">Microsoft অ্যাকাউন্ট পরিচালনার জন্য সেটিংসে “Bedrock Optimizer দিয়ে Minecraft-এ সাইন ইন” চালু করুন।</string>
     <string name="ms_activated">সক্রিয় হয়েছে</string>
 
     <!-- Popup labels -->
@@ -868,7 +868,7 @@
     <string name="vanilla_prefix">ভ্যানিলা %s</string>
 
     <string name="about_page_title">পরিচিতি</string>
-    <string name="about_subtitle">LeviLauncher — আধুনিক Minecraft Bedrock লঞ্চার</string>
+    <string name="about_subtitle">Bedrock Optimizer — আধুনিক Minecraft Bedrock লঞ্চার</string>
     <string name="about_authors_title">👥 নির্মাতা ও রক্ষণাবেক্ষণকারী</string>
     <string name="about_author_name">DreamGuXiang</string>
     <string name="about_author_badge">নির্মাতা</string>
@@ -876,17 +876,17 @@
     <string name="about_afdian">Afdian</string>
     <string name="about_patreon">Patreon</string>
     <string name="about_source_title">সোর্স কোড ও ওপেন সোর্স</string>
-    <string name="about_github_repo">GitHub · LeviLauncher</string>
+    <string name="about_github_repo">GitHub · Bedrock Optimizer</string>
     <string name="about_github_org">LiteLDev</string>
     <string name="about_license_note">লাইসেন্সের বিস্তারিত রিপোজিটরির LICENSE-এ দেখুন।</string>
     <string name="about_contribute_title">অবদান রাখুন</string>
-    <string name="about_contribute_desc">LeviLauncher উন্নত করতে Issues বা Pull Requests-এর মাধ্যমে অবদান স্বাগত।</string>
+    <string name="about_contribute_desc">Bedrock Optimizer উন্নত করতে Issues বা Pull Requests-এর মাধ্যমে অবদান স্বাগত।</string>
     <string name="about_issues">ইস্যু</string>
     <string name="about_star_fork">স্টার / ফর্ক</string>
 
     <string-array name="launcher_tips">
         <item>সেটিংস থেকে আপনার পছন্দ অনুযায়ী থিম, রং, ব্যাকগ্রাউন্ড ও অন্যান্য চেহারার বিকল্প পরিবর্তন করুন।</item>
-        <item>LeviLauncher ওপেন সোর্স। সমস্যা জানাতে বা উন্নতির পরামর্শ দিতে GitHub Issues ব্যবহার করুন।</item>
+        <item>Bedrock Optimizer ওপেন সোর্স। সমস্যা জানাতে বা উন্নতির পরামর্শ দিতে GitHub Issues ব্যবহার করুন।</item>
         <item>বর্তমান ইনস্ট্যান্স দ্রুত বদলাতে সংস্করণের ড্রপডাউন ব্যবহার করুন।</item>
         <item>কেউ কি সত্যিই এই টিপসগুলো পড়ে?</item>
         <item>লোডের অগ্রাধিকার বদলাতে মডগুলো টেনে সাজাতে পারেন।</item>
@@ -1042,10 +1042,10 @@
     <string name="mod_config_hotbar_slot_opacity">হটবার স্লট %1$d-এর অস্বচ্ছতা</string>
     <!-- Changelog & News -->
     <string name="changelog_title">নতুন কী আছে</string>
-    <string name="changelog_version">LeviLauncher %1$s</string>
+    <string name="changelog_version">Bedrock Optimizer %1$s</string>
     <string name="changelog_continue">চালিয়ে যান</string>
     <string name="news_title">লঞ্চারের খবর</string>
-    <string name="news_subtitle">LeviLauncher টিমের আপডেট, ঘোষণা ও গুরুত্বপূর্ণ নোটিশ।</string>
+    <string name="news_subtitle">Bedrock Optimizer টিমের আপডেট, ঘোষণা ও গুরুত্বপূর্ণ নোটিশ।</string>
     <string name="news_enable_notifications">বিজ্ঞপ্তি চালু করুন</string>
     <string name="news_refresh">খবর রিফ্রেশ</string>
     <string name="news_empty">এখনো কোনো খবর প্রকাশ হয়নি।</string>
@@ -1055,7 +1055,7 @@
     <string name="news_refresh_failed">রিফ্রেশ করা যায়নি। সেভ করা খবর দেখানো হচ্ছে।</string>
     <string name="news_unread_description">লঞ্চারের খবর, %1$dটি অপঠিত</string>
     <string name="news_notification_channel">লঞ্চারের খবর</string>
-    <string name="news_notification_channel_description">LeviLauncher-এর নতুন ঘোষণা ও গুরুত্বপূর্ণ নোটিশ</string>
+    <string name="news_notification_channel_description">Bedrock Optimizer-এর নতুন ঘোষণা ও গুরুত্বপূর্ণ নোটিশ</string>
     <string name="mod_config_category_slots">স্লট</string>
     <string name="mod_config_category_appearance">চেহারা</string>
     <string name="mod_config_category_behavior">আচরণ</string>
@@ -1102,5 +1102,5 @@
     <string name="bg_media_import_failed">পটভূমি লোড করা যায়নি। সমর্থিত ছবি বা GIF বেছে নিন।</string>
     <string name="bg_media_blur_unavailable">Android 12+</string>
     <string name="screenshot_saved">স্ক্রিনশট সেভ হয়েছে</string>
-    <string name="backup_select_downloads">Downloads/LeviLauncher/Backups-এ ব্যাকআপ সেভ করতে Downloads ফোল্ডার বেছে নিন।</string>
+    <string name="backup_select_downloads">Downloads/BedrockOptimizer/Backups-এ ব্যাকআপ সেভ করতে Downloads ফোল্ডার বেছে নিন।</string>
 </resources>

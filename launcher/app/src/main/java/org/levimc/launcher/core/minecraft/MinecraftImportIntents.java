@@ -69,6 +69,35 @@ public final class MinecraftImportIntents {
         return true;
     }
 
+    public static boolean isWorldArchiveIntent(Context context, Intent intent) {
+        Uri uri = extractFirstUri(intent);
+        return isWorldArchiveUri(context, uri);
+    }
+
+    public static Uri extractFirstUri(Intent intent) {
+        if (intent == null) return null;
+        Uri data = intent.getData();
+        if (data != null) return data;
+        ClipData clipData = intent.getClipData();
+        if (clipData != null && clipData.getItemCount() > 0) {
+            return clipData.getItemAt(0).getUri();
+        }
+        return null;
+    }
+
+    private static boolean isWorldArchiveUri(Context context, Uri uri) {
+        if (uri == null) return false;
+        return hasWorldArchiveExtension(uri.getPath())
+                || hasWorldArchiveExtension(uri.getLastPathSegment())
+                || hasWorldArchiveExtension(resolveDisplayName(context, uri));
+    }
+
+    private static boolean hasWorldArchiveExtension(String value) {
+        if (value == null) return false;
+        String lowerValue = value.toLowerCase(Locale.ROOT);
+        return lowerValue.endsWith(".mcworld") || lowerValue.endsWith(".mctemplate");
+    }
+
     private static boolean isMinecraftResourceUri(Context context, Uri uri) {
         if (uri == null) return false;
         return hasMinecraftResourceExtension(uri.getPath())
@@ -86,7 +115,7 @@ public final class MinecraftImportIntents {
                 || lowerValue.endsWith(".mctemplate");
     }
 
-    private static String resolveDisplayName(Context context, Uri uri) {
+    public static String resolveDisplayName(Context context, Uri uri) {
         if (context == null || uri == null) return null;
 
         try (Cursor cursor = context.getContentResolver()

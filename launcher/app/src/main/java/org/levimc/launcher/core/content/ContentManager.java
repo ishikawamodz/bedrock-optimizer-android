@@ -73,13 +73,14 @@ public class ContentManager {
 
     public void setCurrentVersion(GameVersion version) {
         this.currentVersion = version;
-        File root = version != null && version.versionDir != null
-                ? org.levimc.launcher.util.LauncherStorage.getProfileGameDataDir(context, version.getStorageProfileId()) : null;
+        File root = org.levimc.launcher.util.LauncherStorage.getActiveContentGameDataDir(context, version);
         File[] previous = locations;
         configureStorageDirectories(root == null ? null : new File(root, "minecraftWorlds"),
                 root == null ? null : new File(root, "resource_packs"),
                 root == null ? null : new File(root, "behavior_packs"),
-                root == null ? null : new File(root, "skin_packs"), previous[4], previous[5]);
+                root == null ? null : new File(root, "skin_packs"),
+                root == null ? previous[4] : new File(root, "Screenshots"),
+                root == null ? previous[5] : new File(root, "minecraftpe"));
         refreshContent();
     }
 

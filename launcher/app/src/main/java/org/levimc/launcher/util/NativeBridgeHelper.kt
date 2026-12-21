@@ -17,9 +17,25 @@ object NativeBridgeHelper {
     @Volatile
     private var gxcoreLoaded = false
 
+    @Volatile
+    private var lastGxCoreLoadError: Throwable? = null
+
     @JvmStatic
     fun getAppContext(): Context {
         return LauncherApplication.context
+    }
+
+    @JvmStatic
+    fun getLastGxCoreLoadError(): Throwable? {
+        return lastGxCoreLoadError
+    }
+
+    @JvmStatic
+    fun getLastGxCoreLoadErrorDetail(): String? {
+        val error = lastGxCoreLoadError ?: return null
+        val type = error.javaClass.simpleName
+        val message = error.message
+        return if (message.isNullOrBlank()) type else "$type: $message"
     }
 
     @JvmStatic
@@ -33,9 +49,12 @@ object NativeBridgeHelper {
             } else {
                 try {
                     System.loadLibrary("gxcore")
+                    lastGxCoreLoadError = null
                     gxcoreLoaded = true
                     true
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    lastGxCoreLoadError = t
+                    android.util.Log.e("NativeBridgeHelper", "Failed to load libgxcore.so", t)
                     false
                 }
             }
@@ -74,7 +93,15 @@ object NativeBridgeHelper {
     @JvmStatic
     fun loadMinecraftRuntime(libraryPath: String) {
         if (!ensureGxCoreLoaded()) {
-            throw UnsatisfiedLinkError("Failed to load gxcore for the Minecraft runtime")
+            val detail = getLastGxCoreLoadErrorDetail()
+            val message = if (detail != null) {
+                "Failed to load gxcore for the Minecraft runtime ($detail)"
+            } else {
+                "Failed to load gxcore for the Minecraft runtime"
+            }
+            throw UnsatisfiedLinkError(message).apply {
+                getLastGxCoreLoadError()?.let { initCause(it) }
+            }
         }
         nativeLoadMinecraftRuntime(libraryPath)?.let { error ->
             throw UnsatisfiedLinkError(error)

@@ -1,13 +1,19 @@
 {
   "schemaVersion": 1,
-  "headline": "LeviLauncher v1.7.8",
-  "summary": "A rollback for content import issues.",
+  "headline": "Bedrock Optimizer v0.4.1",
+  "summary": "Launch blocker fix, .mcworld import reliability, clean rebrand, and landscape navbar polish.",
   "sections": [
     {
-      "title": "v1.7.8 - Fixes",
+      "title": "v0.4.1 — Fixes & Improvements",
       "items": [
         {
-          "text": "Reverted recent changes that caused issues importing packs, add-ons, and worlds."
+          "text": "Fixed NativeImageGuard / libgxcore.so launch blocker via clean-room Apache-2.0 ABI shim."
+        },
+        {
+          "text": "Improved .mcworld world import reliability for flat and wrapper-folder archives, external file managers, and in-game SAF pickers."
+        },
+        {
+          "text": "Updated release checks to ishikawamodz/bedrock-optimizer-android, added distinct Client & Host icons, and fixed landscape navbar tab clipping."
         }
       ]
     }

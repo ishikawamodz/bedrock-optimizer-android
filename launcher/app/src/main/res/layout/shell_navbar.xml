@@ -41,10 +41,10 @@
 
             <ImageView
                 android:id="@+id/nav_logo"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:contentDescription="@string/app_name"
-                android:src="@drawable/ic_leaf_logo"
+                android:src="@drawable/ic_bo_brand_logo"
                 android:translationY="-0.5dp" />
 
             <TextView
@@ -56,29 +56,11 @@
                 android:gravity="center_vertical"
                 android:includeFontPadding="false"
                 android:singleLine="true"
-                android:text="@string/app_name"
+                android:text="@string/bo_navbar_title"
                 android:textColor="@color/accent_text"
-                android:textSize="18sp"
+                android:textSize="15sp"
                 android:textStyle="bold"
                 android:translationY="-0.5dp" />
-
-            <TextView
-                android:id="@+id/nav_edition_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_bo_edition_badge"
-                android:fontFamily="@font/misans"
-                android:includeFontPadding="false"
-                android:paddingStart="7dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="7dp"
-                android:paddingBottom="2dp"
-                android:singleLine="true"
-                android:text="@string/bo_edition_badge"
-                android:textColor="@color/bo_edition_badge_text"
-                android:textSize="10sp"
-                android:textStyle="bold" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -142,8 +124,8 @@
                 android:id="@+id/nav_utility_divider"
                 android:layout_width="1dp"
                 android:layout_height="20dp"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="28dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="12dp"
                 android:background="@color/ui_border"
                 android:importantForAccessibility="no" />
 

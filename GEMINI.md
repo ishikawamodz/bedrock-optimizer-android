@@ -5,7 +5,7 @@
 - **Repository**: `ishikawamodz/bedrock-optimizer-android`
 - **Mod ID / Library**: `bedrock_optimizer` (`libbedrock_optimizer.so`)
 - **Display Name**: `Bedrock Optimizer` (`Client Edition`) / `Bedrock Optimizer Host` (`Host Edition`)
-- **Current Version**: `0.4.0` (Milestone L3A — Apache-2.0 Dual-Flavor Android Launcher APK Foundation (`client` + `host`) Based on `LiteLDev/LeviLauncher-Android v1.7.8`, Firebase/Crashlytics & Private Discord SDK Removal, Zero-Config `BundledOptimizerSync`, Dual `-client`/`-host` `.levipack` Packaging, Optional Deterministic Signing & 3-Job CI; Config Schema `v4`)
+- **Current Version**: `0.4.1` (Milestone L3A.1 — Fix `NativeImageGuard` Launch Blocker via Clean-Room `libdiscord_partner_sdk.so` ABI Shim, Fix `.mcworld` World Import (Launcher + Intent + In-Game SAF Picker), Fix Upstream `LiteLDev` Release Updater Across All Callers, Rename Package IDs to `com.bedrockoptimizer.client` & `com.bedrockoptimizer.host`, Complete User-Facing Rebrand + Distinct Flavor Vector Icons, and Fix Clipped Landscape Top Navbar; Config Schema `v4`)
 - **License**: Apache-2.0 (100% clean-room; see `LICENSE`, `NOTICE`, and `launcher/NOTICE`)
 - **Scope**: Performance-only native Android C++20 mod + dual-flavor Android launcher fork for Minecraft: Bedrock Edition. Zero cheats, zero gameplay exploits, zero licensing/MSAL bypasses. Honest singleplayer and private-SMP performance scope.
 
@@ -19,11 +19,12 @@
   - **JNI Namespace vs. Flavor `applicationId` Split**:
     - Preserves `namespace 'org.levimc.launcher'` and `package org.levimc.launcher...` so all `Java_org_levimc_launcher_*` C++ bindings in `libpreloader.so` (37 exports) and `libleviworld.so` (9 exports) resolve with zero `UnsatisfiedLinkError`.
     - Splits `applicationId` via Gradle `edition` product flavors:
-      - `client`: `io.github.ishikawamodz.bedrockoptimizer.client`, `"Bedrock Optimizer"`, `versionName "0.4.0-client"`, emerald/cyan dark palette, `android:appCategory="game"` + `android:isGame="true"`.
-      - `host`: `io.github.ishikawamodz.bedrockoptimizer.host`, `"Bedrock Optimizer Host"`, `versionName "0.4.0-host"`, amber/obsidian AMOLED palette, `android:isGame="false"`.
-    - All provider `android:authorities` use `${applicationId}` / `context.getPackageName()` so `client`, `host`, and official `org.levimc.launcher` install side-by-side cleanly on Android 9–16.
-  - **Privacy & Clean-Room Stripping**:
-    - Stripped `com.google.gms.google-services`, `com.google.firebase.crashlytics`, `firebase-analytics`, `LauncherNewsMessagingService`, and private `discord_partner_sdk.aar` / `curseforge-debug-apikey.bin`. Local `xCrash` crash logs + `CrashActivity` preserved with zero third-party telemetry.
+      - `client`: `com.bedrockoptimizer.client`, `"Bedrock Optimizer"`, `versionName "0.4.1-client"`, emerald/cyan dark palette + cube/bolt vector adaptive icon, `android:appCategory="game"` + `android:isGame="true"`.
+      - `host`: `com.bedrockoptimizer.host`, `"Bedrock Optimizer Host"`, `versionName "0.4.1-host"`, amber/obsidian AMOLED palette + server-cube vector adaptive icon, `android:isGame="false"`.
+    - All provider `android:authorities` use `${applicationId}` / `context.getPackageName()` (`com.bedrockoptimizer.client.fileprovider` / `com.bedrockoptimizer.host.fileprovider`) so `client`, `host`, and official `org.levimc.launcher` install side-by-side cleanly on Android 9–16.
+  - **Privacy, Clean-Room Stripping & `libgxcore.so` ABI Closure**:
+    - Stripped `com.google.gms.google-services`, `com.google.firebase.crashlytics`, `firebase-analytics`, `LauncherNewsMessagingService`, private `discord_partner_sdk.aar`, unused `com.discord` queries/ProGuard rules, and `curseforge-debug-apikey.bin`. Local `xCrash` crash logs + `CrashActivity` preserved with zero third-party telemetry.
+    - Builds a 100% clean-room Apache-2.0 `libdiscord_partner_sdk.so` ABI shim (`launcher/app/src/main/cpp/discord_stub/`, 16 KB aligned, zero networking/telemetry) exporting a POSIX `pthread_key_t` `__emutls_get_address` implementation + all 536 no-op `Discord_*` symbols so prebuilt `libgxcore.so` (`BIND_NOW`, `DT_NEEDED: libdiscord_partner_sdk.so`) loads cleanly for `NativeImageGuard`.
     - Preserved Google Play legitimate Minecraft install verification (`SKIP_PLAY_STORE_CHECK = false`) and MSAL authentication untouched.
 - **`LiteLDev/preloader-android` Pinned Commit (`cc08b40a`)**:
   - Root `CMakeLists.txt` `FetchContent` archive SHA256: `7cde0b815f91e1d428f8164f1bd5ea802dc96a07f1e0705140539eaf4838cb7a`
@@ -34,7 +35,7 @@
 
 ```text
 core/                                # Portable C++20 static library (bedrock_optimizer_core)
-├── include/bo/Version.hpp           # Single source of truth: mod ID, version (0.4.0), schema v4
+├── include/bo/Version.hpp           # Single source of truth: mod ID, version (0.4.1), schema v4
 ├── include/bo/Config.hpp            # Typed OptimizerConfig v4 aggregate, validation, JSON & schema
 ├── include/bo/SafeMode.hpp          # 2-strike boot-grace state machine + non-root manual reset
 ├── include/bo/MapsProbe.hpp         # Read-only /proc/self/maps parser, Vulkan/GLES & mod probe
@@ -52,20 +53,20 @@ src/
 ├── engine/EngineProbeRunner.*       # Zero-root read-only PROT_READ mmap -> data/engine_probe.json
 └── mod/BedrockOptimizerMod.*        # Exception-safe lifecycle + unified joinable CV worker
 launcher/                            # Apache-2.0 dual-flavor launcher fork (LeviLauncher v1.7.8)
-├── app/build.gradle                 # edition flavors (client/host), optional BO_KEYSTORE signing
-├── app/src/client/                  # Client manifest (appCategory=game), emerald/cyan palette & strings
-├── app/src/host/                    # Host manifest, amber/obsidian AMOLED palette & strings
+├── app/build.gradle                 # edition flavors (com.bedrockoptimizer.client/.host), BO_KEYSTORE signing
+├── app/src/client/                  # Client manifest (appCategory=game), emerald/cyan palette, icons & strings
+├── app/src/host/                    # Host manifest, amber/obsidian AMOLED palette, icons & strings
+├── app/src/main/cpp/discord_stub/   # Clean-room libdiscord_partner_sdk.so ABI shim (__emutls_get_address + 536 no-op stubs)
 ├── app/src/main/java/.../mods/
 │   └── BundledOptimizerSync.java    # Zero-config bundled_mod sync, dedup, config preservation
-├── app/src/test/.../mods/
-│   └── BundledOptimizerSyncTest.java # JUnit tests for client/host install, upgrade, dedup, disable
+├── app/src/test/.../                # JUnit tests (356/356 per flavor: BundledOptimizerSync, WorldImportReliability, GithubReleaseUpdater, etc.)
 ├── app/src/main/cpp/preloader       # Submodule: LiteLDev/preloader-android @ cc08b40a
 ├── app/src/main/cpp/libHttpClient   # Submodule: microsoft/libHttpClient @ f8ae1d9c
-├── minecraft/ & pojav_controls/     # Upstream launcher library modules
+├── minecraft/ & pojav_controls/     # Upstream launcher library modules (with fixed SAF/content:// world import)
 └── NOTICE                           # Full Apache-2.0 upstream & submodule attribution
 tests/                               # Host CTest unit suite (8 tests, -Wall -Wextra -Wpedantic -Werror)
 scripts/package.sh                   # Builds dual -client/-host .levipacks + optional --stage-launcher
-.github/workflows/ci.yml             # 3-job CI: host-tests, android-arm64-package, launcher-dual-flavor-apk
+.github/workflows/ci.yml             # 3-job CI: host-tests, android-arm64-package, launcher-dual-flavor-apk (+ native closure audit)
 ```
 
 ## Non-Negotiable Guardrails
