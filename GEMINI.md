@@ -12,7 +12,7 @@
 ## Launcher ABI & Flavors
 - Keep `namespace 'org.levimc.launcher'` for all `Java_org_levimc_launcher_*` JNI bindings.
 - Flavor `applicationId`s: `com.bedrockoptimizer.client` (`client`) and `com.bedrockoptimizer.host` (`host`), using `${applicationId}.fileprovider` for side-by-side installs.
-- Zero Firebase, Crashlytics, `google-services`, or private Discord AAR (use clean-room `libdiscord_partner_sdk.so` stub).
+- Zero Firebase, Crashlytics, `google-services`, or private Discord AAR.
 
 ## Native Mod Rules
 - Include only public `<pl/...>` headers from pinned `preloader-android` (`cc08b40a`).
