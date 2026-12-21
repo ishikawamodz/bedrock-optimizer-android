@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.util.Log
 import org.levimc.launcher.core.versions.GameVersion
 import org.levimc.launcher.util.LauncherStorage
-import org.levimc.launcher.util.NativeBridgeHelper
 import org.levimc.launcher.util.NativeImageGuard
 import java.io.File
 import java.io.FileOutputStream
@@ -408,21 +407,9 @@ class GamePackageManager private constructor(
         val startedAt = SystemClock.elapsedRealtime()
 
         if (isLauncherBundledLibrary(fileName)) {
-            val source = if (normalizedName == "gxcore") {
-                "launcher bundled bootstrap"
-            } else {
-                "launcher bundled library"
-            }
+            val source = "launcher bundled library"
             try {
-                if (normalizedName == "gxcore") {
-                    if (!NativeBridgeHelper.bootstrapGxCore()) {
-                        val detail = "gxcore bootstrap failed"
-                        Log.e(TAG, "Failed to load $fileName from $source: $detail")
-                        return LibraryLoadResult(normalizedName, fileName, source, false, elapsedSince(startedAt), detail)
-                    }
-                } else {
-                    System.loadLibrary(normalizedName)
-                }
+                System.loadLibrary(normalizedName)
                 return LibraryLoadResult(
                     normalizedName,
                     fileName,
@@ -572,7 +559,6 @@ class GamePackageManager private constructor(
         private val BUNDLED_LIBRARIES = arrayOf(
             "libPlayFabMultiplayer.so",
             "libmaesdk.so",
-            "libgxcore.so",
         )
 
         @JvmStatic

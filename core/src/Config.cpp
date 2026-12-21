@@ -323,7 +323,7 @@ std::string generateConfigSchemaJson(int indent) {
         {"type", "object"},
         {"title", "Bedrock Optimizer Config"},
         {"description",
-         "Configuration for Bedrock Optimizer (performance-only native Android mod for LeviLauncher)."},
+         "Configuration for Bedrock Optimizer (performance-only native Android mod and launcher optimizer)."},
         {"properties",
          OrderedJson{
              {"version",
@@ -534,7 +534,7 @@ std::string generateConfigSchemaJson(int indent) {
                             {"default", defaults.host.show_blackout_button},
                             {"title", "Show AMOLED Blackout Button"},
                             {"description",
-                             "Register the LeviLauncher floating AMOLED Blackout button and ModMenu toggle when running in host profile."},
+                             "Register the floating AMOLED Blackout button and ModMenu toggle when running in host profile."},
                         }},
                    }},
               }},

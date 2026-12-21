@@ -17,7 +17,6 @@ import org.levimc.launcher.preloader.PreloaderSignatureRulesManager
 import org.levimc.launcher.settings.FeatureSettings
 import org.levimc.launcher.util.LauncherStorage
 import org.levimc.launcher.util.LauncherBackgroundController
-import org.levimc.launcher.util.NativeBridgeHelper
 import java.io.File
 
 object MinecraftRuntimePreparer {
@@ -114,21 +113,6 @@ object MinecraftRuntimePreparer {
         modManager.reloadMods()
         orderPackageMods(context, version, modManager, listener, trace)
         trace.mark("ModManager state prepared")
-
-        if (gameManager.shouldLoadMallocRedirect()) {
-            listener.onProgress(38, "Loading native libraries", "libminecraftpe.so")
-            listener.onLog("Linking Minecraft and its native dependencies")
-            val libraryPath = gameManager.resolveLibraryPath("minecraftpe")
-                ?: throw RuntimeException("libminecraftpe.so not found in the Minecraft library cache")
-            trace.mark("Minecraft dependency graph loading started", libraryPath)
-            try {
-                NativeBridgeHelper.loadMinecraftRuntime(libraryPath)
-            } catch (error: UnsatisfiedLinkError) {
-                trace.error("Minecraft dependency graph load failed", error.message ?: "unknown error")
-                throw RuntimeException("Failed to load the Minecraft runtime: ${error.message}", error)
-            }
-            trace.mark("Minecraft dependency graph loaded", "MallocRedirect enabled")
-        }
 
         listener.onProgress(40, "Preparing game loader")
         listener.onLog("Loading game loader")
@@ -310,41 +294,45 @@ object MinecraftRuntimePreparer {
         listener.onProgress(46, "Loading native libraries")
         trace.mark("Minecraft library loading started")
 
-        val initializeBundledSdk = gameManager.shouldLoadMallocRedirect()
-        if (shouldLoadHttpClient(version)) {
-            if (initializeBundledSdk) {
-                trace.mark("Native dependency reused", "libc++_shared.so linked with Minecraft")
+        // Always load the game's extracted libc++_shared.so first so libminecraftpe.so
+        // and its dependencies bind to the game's own libc++ runtime.
+        loadLibrary(gameManager, "c++_shared", 48, true, listener, trace)
+
+        if (gameManager.shouldLoadMallocRedirect()) {
+            trace.mark("Minecraft native library sequence started", "1.26.70+ clean-room per-library loader")
+            if (gameManager.resolveLibraryPath("pairipcore") != null) {
+                loadLibrary(gameManager, "pairipcore", 52, false, listener, trace)
             } else {
-                loadLibrary(gameManager, "c++_shared", 48, true, listener, trace)
+                listener.onLog("Skipped optional native library: libpairipcore.so (not present)")
+                trace.mark("Native library load skipped", "libpairipcore.so not present in extracted cache")
             }
-            loadLibrary(gameManager, "HttpClient.Android", 52, true, listener, trace)
+            if (gameManager.resolveLibraryPath("MallocRedirect") != null) {
+                loadLibrary(gameManager, "MallocRedirect", 56, false, listener, trace)
+            } else {
+                listener.onLog("Skipped optional native library: libMallocRedirect.so (not present)")
+                trace.mark("Native library load skipped", "libMallocRedirect.so not present in extracted cache")
+            }
+            loadLibrary(gameManager, "fmod", 60, true, listener, trace)
+            loadLibrary(gameManager, "MediaDecoders_Android", 64, true, listener, trace)
+            loadLibrary(gameManager, "HttpClient.Android", 68, true, listener, trace)
+            loadLibrary(gameManager, "minecraftpe", 72, true, listener, trace)
+            trace.mark("Minecraft native library sequence finished", "1.26.70+ clean-room per-library loader")
+            trace.mark("Minecraft library loading finished")
+            return
         }
 
-        if (initializeBundledSdk) {
-            loadLibrary(gameManager, "PlayFabMultiplayer", 53, true, listener, trace)
-            loadLibrary(gameManager, "maesdk", 54, true, listener, trace)
+        if (shouldLoadHttpClient(version)) {
+            loadLibrary(gameManager, "HttpClient.Android", 52, true, listener, trace)
         }
 
         if (shouldLoadMaesdk(version)) {
             val excludeLibs = HashSet<String>()
             val excludeReasons = HashMap<String, String>()
-            if (shouldLoadHttpClient(version)) {
-                excludeLibs.add("c++_shared")
-                excludeReasons["c++_shared"] = if (initializeBundledSdk) {
-                    "linked with Minecraft dependency graph"
-                } else {
-                    "already loaded before the bundle"
-                }
-            }
+            excludeLibs.add("c++_shared")
+            excludeReasons["c++_shared"] = "already loaded before the bundle"
             if (shouldLoadHttpClient(version)) {
                 excludeLibs.add("HttpClient.Android")
                 excludeReasons["HttpClient.Android"] = "already loaded before the bundle"
-            }
-            if (initializeBundledSdk) {
-                excludeLibs.add("PlayFabMultiplayer")
-                excludeLibs.add("maesdk")
-                excludeReasons["PlayFabMultiplayer"] = "JNI initialized before Minecraft"
-                excludeReasons["maesdk"] = "JNI initialized before Minecraft"
             }
             if (!shouldLoadPlayFab(version)) {
                 excludeLibs.add("PlayFabMultiplayer")
@@ -364,16 +352,9 @@ object MinecraftRuntimePreparer {
             }
             trace.mark("Minecraft native library bundle loading finished")
         } else {
-            if (!shouldLoadHttpClient(version)) {
-                loadLibrary(gameManager, "c++_shared", 50, true, listener, trace)
-            }
             loadLibrary(gameManager, "fmod", 56, true, listener, trace)
             loadLibrary(gameManager, "MediaDecoders_Android", 62, true, listener, trace)
-            if (gameManager.shouldLoadMallocRedirect()) {
-                loadLibrary(gameManager, "MallocRedirect", 66, true, listener, trace)
-            }
             loadLibrary(gameManager, "minecraftpe", 70, true, listener, trace)
-            loadLibrary(gameManager, "gxcore", 74, true, listener, trace)
         }
         trace.mark("Minecraft library loading finished")
     }

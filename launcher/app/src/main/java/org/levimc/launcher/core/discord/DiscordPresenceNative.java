@@ -3,8 +3,16 @@ package org.levimc.launcher.core.discord;
 final class DiscordPresenceNative {
     private DiscordPresenceNative() {}
 
-    static native long create(long applicationId);
-    static native void update(long handle, String details, String state, long startedAt, String largeImage);
-    static native void tick(long handle);
-    static native void destroy(long handle);
+    static long create(long applicationId) {
+        return 0L;
+    }
+
+    static void update(long handle, String details, String state, long startedAt, String largeImage) {
+    }
+
+    static void tick(long handle) {
+    }
+
+    static void destroy(long handle) {
+    }
 }
