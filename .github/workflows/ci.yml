@@ -170,9 +170,10 @@ jobs:
         run: |
           if [[ -n "${BO_KEYSTORE_BASE64:-}" && -n "${BO_KEYSTORE_PASSWORD:-}" && -n "${BO_KEY_ALIAS:-}" && -n "${BO_KEY_PASSWORD:-}" ]]; then
             KEYSTORE_FILE="${RUNNER_TEMP}/bo-signing.jks"
-            printf '%s' "${BO_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+            printf '%s' "${BO_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 -d > "${KEYSTORE_FILE}"
+            keytool -list -keystore "${KEYSTORE_FILE}" -storepass "${BO_KEYSTORE_PASSWORD}" -alias "${BO_KEY_ALIAS}" > /dev/null
             echo "BO_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
-            echo "Configured deterministic signing keystore."
+            echo "Configured and verified deterministic signing keystore."
           else
             echo "BO_KEYSTORE_BASE64 not configured; falling back to debug signing."
           fi
@@ -197,6 +198,8 @@ jobs:
         run: |
           set -euo pipefail
           AAPT2="${ANDROID_HOME}/build-tools/35.0.0/aapt2"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          [[ -x "${APKSIGNER}" ]] || { echo "Missing apksigner under ${ANDROID_HOME}/build-tools" >&2; exit 1; }
           READELF="${ANDROID_HOME}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           MOD_VERSION="$(sed -nE 's/^project\(bedrock_optimizer VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n 1)"
 
@@ -210,6 +213,7 @@ jobs:
             local expected_pkg="$2"
             local expected_profile="$3"
             echo "=== Verifying ${apk} (${expected_pkg} / ${expected_profile}) ==="
+            "${APKSIGNER}" verify --print-certs "${apk}"
             local badging
             badging="$("${AAPT2}" dump badging "${apk}")"
             grep -q "package: name='${expected_pkg}'" <<< "${badging}" || {
@@ -232,6 +236,7 @@ jobs:
             local entries
             entries="$(unzip -Z1 "${apk}")"
             grep -Fq "lib/arm64-v8a/libpreloader.so" <<< "${entries}" || { echo "Missing libpreloader.so" >&2; exit 1; }
+            grep -Fq "lib/arm64-v8a/libbo_dlopen.so" <<< "${entries}" || { echo "Missing libbo_dlopen.so" >&2; exit 1; }
             grep -Fq "assets/bundled_mod/libbedrock_optimizer.so" <<< "${entries}" || { echo "Missing bundled libbedrock_optimizer.so" >&2; exit 1; }
             grep -Fq "assets/bundled_mod/manifest.json" <<< "${entries}" || { echo "Missing bundled manifest.json" >&2; exit 1; }
             grep -Fq "assets/bundled_mod/config/config.json" <<< "${entries}" || { echo "Missing bundled config.json" >&2; exit 1; }
@@ -289,3 +294,7 @@ jobs:
             dist/*-client.apk
             dist/*-host.apk
             dist/launcher-SHA256SUMS.txt
+
+      - name: Clean up temporary signing keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/bo-signing.jks"
