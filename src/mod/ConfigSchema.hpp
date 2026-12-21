@@ -138,7 +138,7 @@ template <> struct pl::config::Schema<bo::HostConfig> {
         if (name == "show_blackout_button") {
             return bo::detail::makeFieldSchema(
                 "Show AMOLED Blackout Button",
-                "Register the LeviLauncher floating AMOLED Blackout button and ModMenu toggle when running in host profile.");
+                "Register the floating AMOLED Blackout button and ModMenu toggle when running in host profile.");
         }
         return {};
     }
@@ -226,7 +226,7 @@ template <> struct pl::config::Schema<bo::CoexistenceConfig> {
 template <> struct pl::config::Schema<bo::OptimizerConfig> {
     static constexpr std::string_view title = "Bedrock Optimizer Config";
     static constexpr std::string_view description =
-        "Configuration for Bedrock Optimizer (performance-only native Android mod for LeviLauncher).";
+        "Configuration for Bedrock Optimizer (performance-only native Android mod and launcher optimizer).";
 
     static constexpr FieldSchema field(std::string_view name) {
         if (name == "version") {

@@ -50,17 +50,6 @@ public final class NativeImageGuard {
         if (!stagedFile.isFile() || stagedFile.length() == 0) {
             throw new IOException("Native library is empty: " + output.getName());
         }
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            Throwable cause = NativeBridgeHelper.getLastGxCoreLoadError();
-            String detail = NativeBridgeHelper.getLastGxCoreLoadErrorDetail();
-            String message = detail != null
-                    ? "Failed to load native image preparation (" + detail + ")"
-                    : "Failed to load native image preparation";
-            throw new IOException(message, cause);
-        }
-        if (!NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
-            throw new IOException("Failed to prepare native library: " + output.getName());
-        }
         try (RandomAccessFile file = new RandomAccessFile(stagedFile, "rw")) {
             file.getFD().sync();
         }
@@ -80,9 +69,6 @@ public final class NativeImageGuard {
         if (soFile == null || !soFile.isFile() || soFile.length() == 0) {
             return false;
         }
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            return false;
-        }
         try {
             String path = soFile.getAbsolutePath();
             if (ignoreMarker) {
@@ -95,21 +81,6 @@ public final class NativeImageGuard {
                     return true;
                 }
             }
-            if (!scan(soFile)) {
-                markClean(soFile);
-                return true;
-            }
-            File tempFile = new File(soFile.getAbsolutePath() + ".img.tmp");
-            if (tempFile.exists() && !tempFile.delete()) {
-                throw new IOException("Failed to delete stale temp file: " + tempFile.getAbsolutePath());
-            }
-
-            if (!NativeBridgeHelper.rewriteImage(inputPath(soFile.getAbsolutePath()), tempFile.getAbsolutePath())) {
-                tempFile.delete();
-                return false;
-            }
-
-            Files.move(tempFile.toPath(), soFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
             soFile.setReadable(true, true);
             soFile.setReadOnly();
             markClean(soFile);
@@ -143,10 +114,7 @@ public final class NativeImageGuard {
     }
 
     private static boolean scan(File soFile) {
-        if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            return false;
-        }
-        return NativeBridgeHelper.scanImage(inputPath(soFile.getAbsolutePath()));
+        return false;
     }
 
     private static File cleanMarker(File file) {
