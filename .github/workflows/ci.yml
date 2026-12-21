@@ -213,7 +213,7 @@ jobs:
             local expected_pkg="$2"
             local expected_profile="$3"
             echo "=== Verifying ${apk} (${expected_pkg} / ${expected_profile}) ==="
-            "${APKSIGNER}" verify --print-certs "${apk}" | grep -E "Signer #1 certificate (DN|SHA-256)"
+            "${APKSIGNER}" verify --print-certs "${apk}"
             local badging
             badging="$("${AAPT2}" dump badging "${apk}")"
             grep -q "package: name='${expected_pkg}'" <<< "${badging}" || {
