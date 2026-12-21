@@ -1,0 +1,47 @@
+# Build & staging outputs
+build-*/
+dist/
+launcher/.gradle/
+launcher/build/
+launcher/*/build/
+launcher/app/.cxx/
+launcher/app/src/*/assets/bundled_mod/
+
+# Upstream C++ submodules & vendored deps
+launcher/app/src/main/cpp/preloader/
+launcher/app/src/main/cpp/libHttpClient/
+launcher/app/src/main/cpp/worldtools/vendor/
+
+# Untouched upstream Java libraries & fixtures
+launcher/minecraft/src/main/java/com/microsoft/
+launcher/minecraft/src/main/java/com/xbox/
+launcher/minecraft/src/main/java/org/fmod/
+launcher/pojav_controls/
+launcher/app/src/main/assets/
+launcher/app/src/test/resources/
+launcher/resources/
+
+# Non-English translation folders (keep values/, values-night/, values-v*/, values-w*/)
+launcher/app/src/main/res/values-ar/
+launcher/app/src/main/res/values-bn/
+launcher/app/src/main/res/values-es/
+launcher/app/src/main/res/values-fr/
+launcher/app/src/main/res/values-hi/
+launcher/app/src/main/res/values-idn/
+launcher/app/src/main/res/values-in/
+launcher/app/src/main/res/values-ja/
+launcher/app/src/main/res/values-ko/
+launcher/app/src/main/res/values-pt/
+launcher/app/src/main/res/values-ru/
+launcher/app/src/main/res/values-th/
+launcher/app/src/main/res/values-tr/
+launcher/app/src/main/res/values-vi/
+launcher/app/src/main/res/values-zh-rCN/
+
+# Historical & legal text files (open explicitly when needed)
+CHANGELOG.md
+PROGRESS.md
+LICENSE
+NOTICE
+launcher/LICENSE
+launcher/NOTICE
