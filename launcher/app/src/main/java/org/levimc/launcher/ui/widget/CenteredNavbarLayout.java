@@ -41,14 +41,45 @@ public class CenteredNavbarLayout extends LinearLayout {
                 + startParams.getMarginEnd() + middleParams.getMarginStart();
         int endInset = getPaddingEnd() + endParams.getMarginStart()
                 + endParams.getMarginEnd() + middleParams.getMarginEnd();
-        int sideWidth = Math.max(start.getMeasuredWidth() + startInset,
-                end.getMeasuredWidth() + endInset);
-        int offset = Math.min(getResources().getDimensionPixelSize(R.dimen.levi_navbar_center_offset),
-                sideWidth - endInset - end.getMeasuredWidth());
-        startParams.width = sideWidth - startInset + offset;
-        endParams.width = sideWidth - endInset - offset;
-        fitTabPadding(middle, MeasureSpec.getSize(widthMeasureSpec) - 2 * sideWidth, heightMeasureSpec);
+        int startTotal = start.getMeasuredWidth() + startInset;
+        int endTotal = end.getMeasuredWidth() + endInset;
+        int totalWidth = MeasureSpec.getSize(widthMeasureSpec);
+        int sideWidth = Math.max(startTotal, endTotal);
+        int symmetricAvailable = totalWidth - 2 * sideWidth;
+        int tabsContentWidth = measureTabsContentWidth(middle, heightMeasureSpec);
+
+        int availableWidth;
+        if (tabsContentWidth > 0 && symmetricAvailable < tabsContentWidth) {
+            // Avoid clipping tabs on standard landscape phones: fall back to natural side widths.
+            startParams.width = start.getMeasuredWidth();
+            endParams.width = end.getMeasuredWidth();
+            availableWidth = Math.max(0, totalWidth - startTotal - endTotal);
+        } else {
+            int offset = Math.min(getResources().getDimensionPixelSize(R.dimen.levi_navbar_center_offset),
+                    sideWidth - endInset - end.getMeasuredWidth());
+            startParams.width = sideWidth - startInset + offset;
+            endParams.width = sideWidth - endInset - offset;
+            availableWidth = Math.max(0, symmetricAvailable);
+        }
+        fitTabPadding(middle, availableWidth, heightMeasureSpec);
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    private int measureTabsContentWidth(View middle, int heightMeasureSpec) {
+        if (!(middle instanceof HorizontalScrollView)) return 0;
+        View child = ((HorizontalScrollView) middle).getChildAt(0);
+        if (!(child instanceof LinearLayout)) return 0;
+        LinearLayout tabs = (LinearLayout) child;
+        int currentPadding = 0;
+        for (int i = 0; i < tabs.getChildCount(); i++) {
+            View tab = tabs.getChildAt(i);
+            if (tab.getVisibility() == GONE) continue;
+            currentPadding += tab.getPaddingStart() + tab.getPaddingEnd();
+        }
+        tabs.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+                getChildMeasureSpec(heightMeasureSpec, getPaddingTop() + getPaddingBottom(),
+                        tabs.getLayoutParams().height));
+        return Math.max(0, tabs.getMeasuredWidth() - currentPadding);
     }
 
     private void fitTabPadding(View middle, int availableWidth, int heightMeasureSpec) {

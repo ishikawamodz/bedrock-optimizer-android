@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- About -->
-    <string name="misc_about_subtitle">LeviLauncher - A Modern Minecraft Bedrock Launcher</string>
+    <string name="misc_about_subtitle">Bedrock Optimizer — Built on LiteLDev/LeviLauncher-Android v1.7.8 (Apache-2.0)</string>
     <string name="misc_about_authors">Authors &amp; Maintainers</string>
     <string name="misc_about_maintainer_role">LeviLauncher Maintainer</string>
     <string name="misc_about_thanks">Special Thanks</string>
-    <string name="misc_about_thanks_desc">Special thanks to individuals and projects supporting LeviLauncher.</string>
+    <string name="misc_about_thanks_desc">Special thanks to individuals and projects supporting Bedrock Optimizer.</string>
     <string name="misc_about_rhymc">RhyMC</string>
     <string name="misc_about_website">Website</string>
     <string name="misc_about_sponsors">Supporters (Sponsors)</string>
@@ -21,6 +21,6 @@
     <string name="misc_accounts_list">Accounts</string>
     <string name="misc_accounts_current">Current account</string>
     <string name="misc_accounts_disabled_title">Account management is off</string>
-    <string name="misc_accounts_disabled_desc">Turn on \"Sign in to Minecraft with LeviLauncher\" in Settings to manage Microsoft accounts.</string>
+    <string name="misc_accounts_disabled_desc">Turn on \"Sign in to Minecraft with Bedrock Optimizer\" in Settings to manage Microsoft accounts.</string>
     <string name="misc_accounts_go_settings">Go to Settings</string>
 </resources>

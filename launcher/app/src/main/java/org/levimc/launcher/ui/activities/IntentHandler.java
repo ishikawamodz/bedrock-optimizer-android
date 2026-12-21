@@ -42,6 +42,11 @@ public class IntentHandler extends BaseActivity {
 
             Intent launcherIntent = new Intent(originalIntent);
             launcherIntent.setClass(this, MainActivity.class);
+            launcherIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Uri resourceUri = MinecraftImportIntents.extractFirstUri(originalIntent);
+            if (resourceUri != null && launcherIntent.getClipData() == null) {
+                launcherIntent.setClipData(android.content.ClipData.newRawUri("Minecraft import", resourceUri));
+            }
             startActivity(launcherIntent);
             finish();
             return;

@@ -35,7 +35,7 @@ import org.levimc.launcher.ui.widget.UiKit;
 public final class DownloadCreatorNotice extends Dialog {
     private static final String PREFERENCES = "download_creator_notice";
     private static final String HIDE_NOTICE = "hide_notice";
-    private static final String SOURCE_URL = "https://github.com/LiteLDev/LeviLauncher-Android/blob/HEAD/app/src/main/java/org/levimc/launcher/core/play";
+    private static final String SOURCE_URL = "https://github.com/ishikawamodz/bedrock-optimizer-android/blob/HEAD/launcher/app/src/main/java/org/levimc/launcher/core/play";
     private final Activity activity;
     private final boolean dark;
     private final int textColor;

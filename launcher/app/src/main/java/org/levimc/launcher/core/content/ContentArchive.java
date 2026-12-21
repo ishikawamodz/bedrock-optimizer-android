@@ -31,15 +31,15 @@ import java.util.function.IntConsumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-final class ContentArchive {
-    static final class Result {
-        int worlds;
-        int resources;
-        int behaviors;
-        int skins;
-        final List<String> warnings = new ArrayList<>();
+public final class ContentArchive {
+    public static final class Result {
+        public int worlds;
+        public int resources;
+        public int behaviors;
+        public int skins;
+        public final List<String> warnings = new ArrayList<>();
 
-        int total() { return worlds + resources + behaviors + skins; }
+        public int total() { return worlds + resources + behaviors + skins; }
 
         void add(Result result) {
             worlds += result.worlds;
@@ -65,8 +65,53 @@ final class ContentArchive {
 
     private ContentArchive() {}
 
-    static Result importUri(Context context, Uri uri, File worlds, File resources,
-                            File behaviors, File skins, boolean worldOnly, IntConsumer progress) throws IOException {
+    public static File importWorldArchive(File source, File worlds, IntConsumer progress) throws IOException {
+        return importWorldArchive(source, worlds, null, progress);
+    }
+
+    public static File importWorldArchive(File source, File worlds, String preferredFolderName,
+                                          IntConsumer progress) throws IOException {
+        if (source == null || !source.isFile()) {
+            throw new IOException("World archive does not exist");
+        }
+        if (worlds == null) {
+            throw new IOException("World storage is unavailable");
+        }
+        IntConsumer safeProgress = progress != null ? progress : value -> {};
+        try (ZipFile zip = new ZipFile(source)) {
+            List<Entry> entries = new ArrayList<>();
+            String worldPrefix = null;
+            Enumeration<? extends ZipEntry> enumeration = zip.entries();
+            while (enumeration.hasMoreElements()) {
+                ZipEntry entry = enumeration.nextElement();
+                String name = normalize(entry.getName());
+                if (name.isEmpty() || isIgnoredMetadataPath(name)) continue;
+                Entry item = new Entry(entry, name);
+                entries.add(item);
+                if (entry.isDirectory()) continue;
+                if (name.equals("level.dat") || name.endsWith("/level.dat")) {
+                    String prefix = name.substring(0, name.length() - "level.dat".length());
+                    if (worldPrefix == null || prefix.length() < worldPrefix.length()) {
+                        worldPrefix = prefix;
+                    }
+                }
+            }
+            if (worldPrefix == null) {
+                throw new IOException("No world data (level.dat) found in archive");
+            }
+            List<Entry> selected = new ArrayList<>();
+            for (Entry entry : entries) {
+                if (entry.name.startsWith(worldPrefix)) {
+                    selected.add(entry);
+                }
+            }
+            return extract(zip, selected, worldPrefix, worlds, preferredFolderName, true, safeProgress);
+        }
+    }
+
+    public static Result importUri(Context context, Uri uri, File worlds, File resources,
+                                   File behaviors, File skins, boolean worldOnly, IntConsumer progress) throws IOException {
+        IntConsumer safeProgress = progress != null ? progress : value -> {};
         String name = uri.getLastPathSegment();
         if ("content".equals(uri.getScheme())) {
             try (Cursor cursor = context.getContentResolver().query(uri,
@@ -77,7 +122,7 @@ final class ContentArchive {
         if (name == null) name = "content.zip";
         File source = "file".equals(uri.getScheme()) && uri.getPath() != null ? new File(uri.getPath()) : null;
         File temporary = null;
-        progress.accept(0);
+        safeProgress.accept(0);
         try {
             if (source == null || !source.isFile() || !source.canRead()) {
                 temporary = File.createTempFile("content_import_", ".zip", context.getCacheDir());
@@ -88,15 +133,15 @@ final class ContentArchive {
                 }
                 source = temporary;
             }
-            progress.accept(10);
-            boolean world = worldOnly || name.toLowerCase(Locale.ROOT).endsWith(".mcworld")
-                    || name.toLowerCase(Locale.ROOT).endsWith(".mctemplate");
+            safeProgress.accept(10);
             String lowerName = name.toLowerCase(Locale.ROOT);
+            boolean world = worldOnly || lowerName.endsWith(".mcworld")
+                    || lowerName.endsWith(".mctemplate");
             boolean packOnly = lowerName.endsWith(".mcpack") || lowerName.endsWith(".mcaddon");
             Result result = importZip(context, source, worlds, resources, behaviors, skins, world, packOnly,
-                    value -> progress.accept(10 + value * 90 / 100));
+                    value -> safeProgress.accept(10 + value * 90 / 100));
             if (result.total() == 0) throw new IOException("No valid content found in " + name);
-            progress.accept(100);
+            safeProgress.accept(100);
             return result;
         } finally {
             if (temporary != null) ContentFiles.cleanup(temporary);
@@ -104,8 +149,8 @@ final class ContentArchive {
     }
 
     private static Result importZip(Context context, File source, File worlds, File resources,
-                                     File behaviors, File skins, boolean worldOnly, boolean packOnly,
-                                     IntConsumer progress) throws IOException {
+                                    File behaviors, File skins, boolean worldOnly, boolean packOnly,
+                                    IntConsumer progress) throws IOException {
         Result result = new Result();
         try (ZipFile zip = new ZipFile(source)) {
             List<Entry> entries = new ArrayList<>();
@@ -116,7 +161,7 @@ final class ContentArchive {
             while (enumeration.hasMoreElements()) {
                 ZipEntry entry = enumeration.nextElement();
                 String name = normalize(entry.getName());
-                if (name.isEmpty()) continue;
+                if (name.isEmpty() || isIgnoredMetadataPath(name)) continue;
                 Entry item = new Entry(entry, name);
                 entries.add(item);
                 if (entry.isDirectory()) continue;
@@ -138,10 +183,10 @@ final class ContentArchive {
             }
             if (worldOnly || (!packOnly && worldContainer)) {
                 if (worlds == null) throw new IOException("World storage is unavailable");
-                if (worldPrefix == null) throw new IOException("No world data found");
+                if (worldPrefix == null) throw new IOException("No world data (level.dat) found");
                 List<Entry> selected = new ArrayList<>();
                 for (Entry entry : entries) if (entry.name.startsWith(worldPrefix)) selected.add(entry);
-                extract(zip, selected, worldPrefix, worlds, progress);
+                extract(zip, selected, worldPrefix, worlds, null, true, progress);
                 result.worlds++;
                 return result;
             }
@@ -170,7 +215,7 @@ final class ContentArchive {
                     if (!pack.types[i] || destinations[i] == null) continue;
                     final int task = completed++;
                     try {
-                        extract(zip, pack.entries, pack.prefix, destinations[i],
+                        extract(zip, pack.entries, pack.prefix, destinations[i], null, false,
                                 value -> progress.accept((task * 100 + value) / totalTasks));
                         if (i == 0) result.resources++;
                         else if (i == 1) result.behaviors++;
@@ -226,14 +271,15 @@ final class ContentArchive {
         }
     }
 
-    private static void extract(ZipFile zip, List<Entry> entries, String prefix,
-                                 File parent, IntConsumer progress) throws IOException {
+    private static File extract(ZipFile zip, List<Entry> entries, String prefix,
+                                File parent, String preferredFolderName, boolean requireLevelDat,
+                                IntConsumer progress) throws IOException {
         ContentFiles.ensureDirectory(parent);
         String id = UUID.randomUUID().toString().replace("-", "");
         File staged = new File(parent, ContentFiles.STAGING_PREFIX + id);
-        File destination = new File(parent, id);
+        File destination = resolveUniqueDestination(parent, preferredFolderName, id);
         ContentFiles.ensureDirectory(staged);
-        Path root = staged.toPath();
+        Path root = staged.toPath().toAbsolutePath().normalize();
         Set<Path> directories = new HashSet<>();
         directories.add(root);
         long total = 0;
@@ -246,10 +292,13 @@ final class ContentArchive {
         try {
             for (Entry entry : ordered) {
                 String relative = entry.name.substring(prefix.length());
-                if (relative.isEmpty()) continue;
-                Path target = root.resolve(relative);
+                if (relative.isEmpty() || relative.equals(".")) continue;
+                Path target = root.resolve(relative).normalize();
+                if (!target.startsWith(root) || target.equals(root)) {
+                    throw new IOException("Invalid archive path: " + entry.zip.getName());
+                }
                 Path directory = entry.zip.isDirectory() ? target : target.getParent();
-                if (directories.add(directory)) Files.createDirectories(directory);
+                if (directory != null && directories.add(directory)) Files.createDirectories(directory);
                 if (entry.zip.isDirectory()) continue;
                 try (InputStream input = zip.getInputStream(entry.zip);
                      OutputStream output = new BufferedOutputStream(new FileOutputStream(target.toFile()), 32 * 1024)) {
@@ -263,11 +312,46 @@ final class ContentArchive {
                     lastPercent = percent;
                 }
             }
-            Files.move(root, destination.toPath());
+            if (requireLevelDat) {
+                File levelDat = new File(staged, "level.dat");
+                if (!levelDat.isFile() || levelDat.length() == 0) {
+                    throw new IOException("World archive is missing a valid level.dat");
+                }
+            }
+            Files.move(staged.toPath(), destination.toPath());
             progress.accept(100);
+            return destination;
         } finally {
             ContentFiles.cleanup(staged);
         }
+    }
+
+    private static File resolveUniqueDestination(File parent, String preferredFolderName, String fallbackId) {
+        if (preferredFolderName != null) {
+            String sanitized = preferredFolderName.trim().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+            while (sanitized.endsWith(".")) {
+                sanitized = sanitized.substring(0, sanitized.length() - 1).trim();
+            }
+            if (!sanitized.isEmpty() && !sanitized.equals(".") && !sanitized.equals("..")
+                    && !sanitized.startsWith(ContentFiles.STAGING_PREFIX)) {
+                return ResourcePackManager.uniqueTarget(parent, sanitized);
+            }
+        }
+        File candidate = new File(parent, fallbackId);
+        while (candidate.exists()) {
+            candidate = new File(parent, UUID.randomUUID().toString().replace("-", ""));
+        }
+        return candidate;
+    }
+
+    private static boolean isIgnoredMetadataPath(String normalizedPath) {
+        if (normalizedPath.equals("__MACOSX") || normalizedPath.startsWith("__MACOSX/")
+                || normalizedPath.contains("/__MACOSX/")) {
+            return true;
+        }
+        int slash = normalizedPath.lastIndexOf('/');
+        String base = slash >= 0 ? normalizedPath.substring(slash + 1) : normalizedPath;
+        return base.startsWith("._");
     }
 
     private static boolean isMarker(String name) {
@@ -276,6 +360,9 @@ final class ContentArchive {
     }
 
     private static String normalize(String name) throws IOException {
+        if (name == null || name.indexOf('\0') >= 0) {
+            throw new IOException("Invalid archive path: " + name);
+        }
         String normalized = name.replace('\\', '/');
         if (normalized.startsWith("/") || (normalized.length() > 1 && normalized.charAt(1) == ':')) {
             throw new IOException("Invalid archive path: " + name);
@@ -283,7 +370,15 @@ final class ContentArchive {
         for (String component : normalized.split("/")) {
             if (component.equals("..")) throw new IOException("Invalid archive path: " + name);
         }
-        Path path = Paths.get(normalized).normalize();
-        return path.toString().replace(File.separatorChar, '/');
+        try {
+            Path path = Paths.get(normalized).normalize();
+            String result = path.toString().replace(File.separatorChar, '/');
+            if (result.equals("..") || result.startsWith("../") || result.startsWith("/")) {
+                throw new IOException("Invalid archive path: " + name);
+            }
+            return result.equals(".") ? "" : result;
+        } catch (java.nio.file.InvalidPathException error) {
+            throw new IOException("Invalid archive path: " + name, error);
+        }
     }
 }

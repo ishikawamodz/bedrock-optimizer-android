@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top isometric host block face (warm gold) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M54,23L80,38L54,53L28,38Z" />
+    <!-- Left isometric face (deep amber) -->
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M28,38L54,53L54,84L28,69Z" />
+    <!-- Right isometric face (obsidian-bronze) -->
+    <path
+        android:fillColor="#27201A"
+        android:pathData="M80,38L54,53L54,84L80,69Z" />
+    <!-- Crisp amber perimeter highlight -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FDE68A"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:pathData="M54,23L80,38L80,69L54,84L28,69L28,38Z" />
+    <!-- Host server rack tiers on right face + status nodes -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M58,56L75,46.2L75,51.2L58,61Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M58,65.5L75,55.7L75,60.7L58,70.5Z" />
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M34,47.5L48,55.6L48,59.6L34,51.5Z" />
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M34,57.5L48,65.6L48,69.6L34,61.5Z" />
+    <!-- Top beacon core -->
+    <path
+        android:fillColor="#FFFBEB"
+        android:pathData="M54,32.5L62.5,37.5L54,42.5L45.5,37.5Z" />
+</vector>

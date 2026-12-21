@@ -4,13 +4,13 @@
     <string name="misc_about_authors">作者与维护者</string>
     <string name="misc_about_maintainer_role">LeviLauncher 维护者</string>
     <string name="misc_about_thanks">特别鸣谢</string>
-    <string name="misc_about_thanks_desc">特别感谢为 LeviLauncher 提供帮助与支持的个人与项目。</string>
+    <string name="misc_about_thanks_desc">特别感谢为 Bedrock Optimizer 提供帮助与支持的个人与项目。</string>
     <string name="misc_about_rhymc">旋律云</string>
     <string name="misc_about_website">官网</string>
     <string name="misc_about_sponsors">支持者（赞助者）</string>
     <string name="misc_about_sponsors_desc">感谢所有为项目发展提供帮助的赞助者与支持者！</string>
     <string name="misc_about_github_org">LiteLDev 组织</string>
-    <string name="misc_about_contribute_desc">欢迎通过提交 Issue 或 Pull Request 的方式参与贡献，共同完善 LeviLauncher。</string>
+    <string name="misc_about_contribute_desc">欢迎通过提交 Issue 或 Pull Request 的方式参与贡献，共同完善 Bedrock Optimizer。</string>
 
     <!-- Accounts -->
     <string name="misc_accounts_title">Microsoft 账号</string>
@@ -18,6 +18,6 @@
     <string name="misc_accounts_list">账号列表</string>
     <string name="misc_accounts_current">当前账号</string>
     <string name="misc_accounts_disabled_title">账号管理已关闭</string>
-    <string name="misc_accounts_disabled_desc">在设置中开启“使用 LeviLauncher 登录 Minecraft”后可管理 Microsoft 账号。</string>
+    <string name="misc_accounts_disabled_desc">在设置中开启“使用 Bedrock Optimizer 登录 Minecraft”后可管理 Microsoft 账号。</string>
     <string name="misc_accounts_go_settings">前往设置</string>
 </resources>

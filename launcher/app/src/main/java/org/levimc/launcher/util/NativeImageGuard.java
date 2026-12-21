@@ -51,7 +51,12 @@ public final class NativeImageGuard {
             throw new IOException("Native library is empty: " + output.getName());
         }
         if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
-            throw new IOException("Failed to load native image preparation");
+            Throwable cause = NativeBridgeHelper.getLastGxCoreLoadError();
+            String detail = NativeBridgeHelper.getLastGxCoreLoadErrorDetail();
+            String message = detail != null
+                    ? "Failed to load native image preparation (" + detail + ")"
+                    : "Failed to load native image preparation";
+            throw new IOException(message, cause);
         }
         if (!NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
             throw new IOException("Failed to prepare native library: " + output.getName());

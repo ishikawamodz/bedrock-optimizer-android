@@ -244,24 +244,29 @@ jobs:
               exit 1
             fi
 
-            local tmp_so elf_hdr prog_hdrs bad_load
-            tmp_so="$(mktemp)"
-            unzip -p "${apk}" assets/bundled_mod/libbedrock_optimizer.so > "${tmp_so}"
-            elf_hdr="$("${READELF}" -h "${tmp_so}")"
-            grep -q "AArch64" <<< "${elf_hdr}" || { rm -f "${tmp_so}"; echo "Bundled .so is not AArch64" >&2; exit 1; }
-            prog_hdrs="$("${READELF}" -l "${tmp_so}")"
+            local tmp_dir
+            tmp_dir="$(mktemp -d)"
+            unzip -q -o "${apk}" 'lib/arm64-v8a/*.so' 'assets/bundled_mod/libbedrock_optimizer.so' -d "${tmp_dir}"
+
+            local elf_hdr prog_hdrs bad_load
+            elf_hdr="$("${READELF}" -h "${tmp_dir}/assets/bundled_mod/libbedrock_optimizer.so")"
+            grep -q "AArch64" <<< "${elf_hdr}" || { rm -rf "${tmp_dir}"; echo "Bundled .so is not AArch64" >&2; exit 1; }
+            prog_hdrs="$("${READELF}" -l "${tmp_dir}/assets/bundled_mod/libbedrock_optimizer.so")"
             bad_load="$(grep -E "^[[:space:]]*LOAD[[:space:]]" <<< "${prog_hdrs}" | grep -v "0x4000" || true)"
             if [[ -n "${bad_load}" ]] || ! grep -E -q "^[[:space:]]*LOAD[[:space:]]" <<< "${prog_hdrs}"; then
-              rm -f "${tmp_so}"
+              rm -rf "${tmp_dir}"
               echo "Bundled .so is not 16 KB aligned" >&2
               exit 1
             fi
-            rm -f "${tmp_so}"
+
+            # Verify complete lib/arm64-v8a/ AArch64 + DT_NEEDED + NativeImageGuard/libgxcore.so symbol closure
+            python3 scripts/verify_apk_closure.py "${READELF}" "${tmp_dir}/lib/arm64-v8a"
+            rm -rf "${tmp_dir}"
             echo "    Verified OK: ${expected_pkg} (profile=${actual_profile})"
           }
 
-          verify_apk "${CLIENT_APK}" "io.github.ishikawamodz.bedrockoptimizer.client" "client"
-          verify_apk "${HOST_APK}" "io.github.ishikawamodz.bedrockoptimizer.host" "host"
+          verify_apk "${CLIENT_APK}" "com.bedrockoptimizer.client" "client"
+          verify_apk "${HOST_APK}" "com.bedrockoptimizer.host" "host"
 
           mkdir -p dist
           OUT_CLIENT="dist/bedrock-optimizer-${MOD_VERSION}-arm64-v8a-client.apk"

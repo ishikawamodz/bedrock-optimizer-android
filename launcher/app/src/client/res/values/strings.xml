@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Bedrock Optimizer</string>
+    <string name="bo_navbar_title" translatable="false">BedrockOpt</string>
     <string name="bo_edition_badge" translatable="false">Client Edition</string>
+    <string name="eula_title">Bedrock Optimizer License &amp; Notice</string>
     <string name="misc_about_subtitle">Bedrock Optimizer (Client Edition) — Built on LiteLDev/LeviLauncher-Android v1.7.8 (Apache-2.0)</string>
     <string name="about_subtitle">Bedrock Optimizer (Client Edition) — Built on LiteLDev/LeviLauncher-Android v1.7.8 (Apache-2.0)</string>
 </resources>

@@ -53,8 +53,7 @@ public class WorldManager {
     public WorldManager(Context context) { this.context = context.getApplicationContext(); }
 
     public void setCurrentVersion(GameVersion version) {
-        worldsDirectory = version != null && version.versionDir != null
-                ? new File(LauncherStorage.getProfileGameDataDir(context, version.getStorageProfileId()), "minecraftWorlds") : null;
+        setWorldsDirectory(LauncherStorage.getActiveWorldsDir(context, version));
     }
 
     public void setWorldsDirectory(File directory) {

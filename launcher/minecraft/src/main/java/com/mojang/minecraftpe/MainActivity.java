@@ -1095,28 +1095,36 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
         mPickedFileDescriptor = null;
     }
 
-    public void copyFromPickedFile(String outPath) {
-        try {
-            final ParcelFileDescriptor.AutoCloseInputStream autoCloseInputStream = new ParcelFileDescriptor.AutoCloseInputStream(mPickedFileDescriptor);
-            final FileOutputStream fileOutputStream = new FileOutputStream(outPath);
-            copyFile(autoCloseInputStream, fileOutputStream);
-            fileOutputStream.close();
-            autoCloseInputStream.close();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+    public boolean copyFromPickedFile(String outPath) {
+        ParcelFileDescriptor descriptor = mPickedFileDescriptor;
         mPickedFileDescriptor = null;
+        if (descriptor == null) {
+            return false;
+        }
+        File outFile = new File(outPath);
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.isDirectory()) {
+            parent.mkdirs();
+        }
+        try (ParcelFileDescriptor.AutoCloseInputStream autoCloseInputStream =
+                     new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+             FileOutputStream fileOutputStream = new FileOutputStream(outFile)) {
+            copyFile(autoCloseInputStream, fileOutputStream);
+            return outFile.isFile() && outFile.length() > 0;
+        } catch (IOException e) {
+            Log.e("MCPE", "Failed to copy picked file to " + outPath, e);
+            outFile.delete();
+            return false;
+        }
     }
 
     private void copyFile(@NonNull InputStream inStream, OutputStream outStream) throws IOException {
-        final byte[] bArr = new byte[1024];
-        int read = inStream.read(bArr);
-        while (read != -1) {
+        final byte[] bArr = new byte[262144];
+        int read;
+        while ((read = inStream.read(bArr)) != -1) {
             outStream.write(bArr, 0, read);
-            read = inStream.read(bArr);
         }
-        inStream.close();
-        outStream.close();
+        outStream.flush();
     }
 
     public byte[] getFileDataBytes(@NonNull String filename) {
@@ -1821,49 +1829,61 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
                 nativeProcessIntentUriQuery("fileIntent", data.getPath() + "&" + data.getPath());
             } else if (!"content".equalsIgnoreCase(scheme)) {
             } else {
-                String name = new File(data.getPath()).getName();
-                File file = new File(getApplicationContext().getCacheDir() + "/" + name);
-                try {
-                    InputStream openInputStream = getContentResolver().openInputStream(data);
-                    try {
-                        try {
-                            FileOutputStream fileOutputStream = new FileOutputStream(file);
-                            byte[] bArr = new byte[1048576];
-                            while (true) {
-                                int read = openInputStream.read(bArr);
-                                if (read != -1) {
-                                    fileOutputStream.write(bArr, 0, read);
-                                } else {
-                                    fileOutputStream.close();
-                                    nativeProcessIntentUriQuery("contentIntent", data.getPath() + "&" + file.getAbsolutePath());
-                                    try {
-                                        openInputStream.close();
-                                        return;
-                                    } catch (IOException e) {
-                                    }
-                                }
-                            }
-                        } catch (Throwable th) {
-                            try {
-                                openInputStream.close();
-                            } catch (IOException e3) {
-                            }
-                            throw th;
-                        }
-                    } catch (IOException e4) {
-                        try {
-                            file.delete();
-                        } catch (Exception unused) {
-                        }
-                        try {
-                            openInputStream.close();
-                        } catch (IOException e) {
-                        }
+                String resolvedName = resolveContentDisplayName(data);
+                File cacheRoot = getCacheDir();
+                if (cacheRoot == null) {
+                    cacheRoot = getApplicationContext().getCacheDir();
+                }
+                File importDir = new File(cacheRoot, "content_intents");
+                if (!importDir.isDirectory()) {
+                    importDir.mkdirs();
+                }
+                File file = new File(importDir, resolvedName);
+                try (InputStream openInputStream = getContentResolver().openInputStream(data)) {
+                    if (openInputStream == null) {
+                        Log.e("MCPE", "openInputStream returned null for content intent: " + data);
+                        return;
                     }
-                } catch (IOException e) {
+                    try (FileOutputStream fileOutputStream = new FileOutputStream(file)) {
+                        copyFile(openInputStream, fileOutputStream);
+                    }
+                    nativeProcessIntentUriQuery("contentIntent", resolvedName + "&" + file.getAbsolutePath());
+                } catch (Exception e) {
+                    Log.e("MCPE", "Failed to process content intent: " + data, e);
+                    try {
+                        file.delete();
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
+    }
+
+    private String resolveContentDisplayName(Uri uri) {
+        String name = null;
+        try (Cursor cursor = getContentResolver().query(
+                uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                name = cursor.getString(0);
+            }
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.trim().isEmpty()) {
+            String segment = uri.getLastPathSegment();
+            if (segment != null && !segment.trim().isEmpty()) {
+                name = new File(segment).getName();
+            } else if (uri.getPath() != null) {
+                name = new File(uri.getPath()).getName();
+            }
+        }
+        if (name == null || name.trim().isEmpty()) {
+            name = "imported_content";
+        }
+        name = name.trim().replaceAll("[\\\\/:*?\"<>|&\\p{Cntrl}]", "_");
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            name = "imported_content";
+        }
+        return name;
     }
 
     public boolean isFirstSnooperStart() {
@@ -1947,18 +1967,40 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
     }
 
     void onPickFileSuccess(boolean shouldCopy) {
-        final String str = getApplicationContext().getCacheDir() + "/tempPickedFile";
-        if (shouldCopy) {
-            copyFromPickedFile(str);
+        onPickFileSuccess(shouldCopy, "tempPickedFile");
+    }
+
+    void onPickFileSuccess(boolean shouldCopy, String targetFileName) {
+        File cacheRoot = getCacheDir();
+        if (cacheRoot == null) {
+            cacheRoot = getApplicationContext().getCacheDir();
         }
-        nativeOnPickFileSuccess(str);
+        String safeName = (targetFileName == null || targetFileName.trim().isEmpty())
+                ? "tempPickedFile" : targetFileName;
+        final String str = new File(cacheRoot, safeName).getAbsolutePath();
+        if (shouldCopy) {
+            new Thread(() -> {
+                boolean copied = copyFromPickedFile(str);
+                runOnUiThread(() -> {
+                    if (copied) {
+                        nativeOnPickFileSuccess(str);
+                    } else {
+                        nativeOnPickFileCanceled();
+                    }
+                });
+            }, "mc-pick-file-copy").start();
+        } else {
+            nativeOnPickFileSuccess(str);
+        }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent intentData) {
         super.onActivityResult(requestCode, resultCode, intentData);
         if (resultCode == Activity.RESULT_CANCELED) {
-            nativeOnPickFileCanceled();
+            if (requestCode == OPEN_FILE_RESULT_CODE || requestCode == SAVE_FILE_RESULT_CODE) {
+                nativeOnPickFileCanceled();
+            }
             return;
         }
         if (resultCode == Activity.RESULT_OK && intentData != null && intentData.getData() != null) {
@@ -1966,10 +2008,18 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
             try {
                 if (requestCode == OPEN_FILE_RESULT_CODE || requestCode == SAVE_FILE_RESULT_CODE) {
                     mPickedFileDescriptor = getContentResolver().openFileDescriptor(data, requestCode == OPEN_FILE_RESULT_CODE ? "r" : "w");
-                    onPickFileSuccess(requestCode == OPEN_FILE_RESULT_CODE);
+                    if (mPickedFileDescriptor == null) {
+                        nativeOnPickFileCanceled();
+                        return;
+                    }
+                    String targetName = requestCode == OPEN_FILE_RESULT_CODE
+                            ? resolveContentDisplayName(data)
+                            : "tempPickedFile";
+                    onPickFileSuccess(requestCode == OPEN_FILE_RESULT_CODE, targetName);
                 }
-            } catch (IOException e) {
-                e.printStackTrace();
+            } catch (Exception e) {
+                Log.e("MCPE", "Failed to open picked file URI: " + data, e);
+                nativeOnPickFileCanceled();
             }
         }
     }

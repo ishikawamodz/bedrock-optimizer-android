@@ -1335,7 +1335,7 @@ public class ModMenuOverlay {
         ((android.widget.ImageView) search.getChildAt(0)).setImageTintList(ColorStateList.valueOf(theme.secondary));
         android.widget.ImageView logo = (android.widget.ImageView) modMenuLogo;
         logo.setImageTintList(null);
-        logo.setImageResource(R.drawable.ic_leaf_logo);
+        logo.setImageResource(R.drawable.ic_bo_brand_logo);
         logo.setBackground(theme.shape(Color.WHITE, 7, false));
         ViewGroup brand = overlayView.findViewById(R.id.menu_brand_labels);
         ((TextView) brand.getChildAt(0)).setTextColor(theme.text);
