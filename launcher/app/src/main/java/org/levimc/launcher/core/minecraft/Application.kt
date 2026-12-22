@@ -21,6 +21,11 @@ class LauncherApplication : Application() {
         val processName = Application.getProcessName()
         if (processName.endsWith(":crash")) return
 
+        try {
+            org.levimc.launcher.util.NativeBridgeHelper.ensureAllocBridgeLoaded()
+        } catch (_: Throwable) {
+        }
+
         PackageService.init(this)
         org.levimc.launcher.core.mods.ModManager.init(this)
         NewsNotificationHelper.initialize(this)

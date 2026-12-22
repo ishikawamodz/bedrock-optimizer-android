@@ -11,11 +11,15 @@ import android.widget.Toast
 import android.view.Gravity
 import org.levimc.launcher.R
 import androidx.annotation.Keep
+import java.io.File
 
 @Keep
 object NativeBridgeHelper {
     @Volatile
     private var boDlopenLoaded: Boolean = false
+
+    @Volatile
+    private var allocBridgeLoaded: Boolean = false
 
     private fun ensureBoDlopenLoaded() {
         if (boDlopenLoaded) return
@@ -33,9 +37,55 @@ object NativeBridgeHelper {
         return nativeDlopenGlobal(path)
     }
 
+    @JvmStatic
+    fun ensureAllocBridgeLoaded(): String? {
+        if (allocBridgeLoaded) return null
+        synchronized(this) {
+            if (allocBridgeLoaded) return null
+            ensureBoDlopenLoaded()
+            val nativeLibDir = getAppContext().applicationInfo.nativeLibraryDir
+            if (nativeLibDir.isNullOrEmpty()) {
+                return "applicationInfo.nativeLibraryDir is empty"
+            }
+            val bridgeFile = File(nativeLibDir, "libbo_alloc_bridge.so")
+            if (!bridgeFile.isFile) {
+                return "libbo_alloc_bridge.so not found in $nativeLibDir"
+            }
+            val err = nativeLoadAllocBridge(bridgeFile.absolutePath)
+            if (err == null) {
+                allocBridgeLoaded = true
+            }
+            return err
+        }
+    }
+
+    @JvmStatic
+    fun bindAllocBridge(mallocRedirectPath: String): String? {
+        ensureBoDlopenLoaded()
+        return nativeBindAllocBridge(mallocRedirectPath)
+    }
+
+    @JvmStatic
+    fun disableAllocBridgeTracking() {
+        ensureBoDlopenLoaded()
+        nativeDisableAllocBridgeTracking()
+    }
+
     @Keep
     @JvmStatic
     external fun nativeDlopenGlobal(path: String): String?
+
+    @Keep
+    @JvmStatic
+    external fun nativeLoadAllocBridge(path: String): String?
+
+    @Keep
+    @JvmStatic
+    external fun nativeBindAllocBridge(mallocRedirectPath: String): String?
+
+    @Keep
+    @JvmStatic
+    external fun nativeDisableAllocBridgeTracking()
 
     @JvmStatic
     fun getAppContext(): Context {

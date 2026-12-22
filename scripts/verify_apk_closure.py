@@ -31,6 +31,7 @@ FORBIDDEN_LIBS = (
 )
 
 REQUIRED_LIBS = (
+    "libbo_alloc_bridge.so",
     "libbo_dlopen.so",
     "libpreloader.so",
     "libleviworld.so",
@@ -39,7 +40,44 @@ REQUIRED_LIBS = (
 )
 
 BO_DLOPEN_LIB = "libbo_dlopen.so"
-BO_DLOPEN_EXPORT = "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeDlopenGlobal"
+BO_DLOPEN_EXPORTS = (
+    "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeDlopenGlobal",
+    "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeLoadAllocBridge",
+    "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeBindAllocBridge",
+    "Java_org_levimc_launcher_util_NativeBridgeHelper_nativeDisableAllocBridgeTracking",
+)
+
+BO_ALLOC_BRIDGE_LIB = "libbo_alloc_bridge.so"
+BO_ALLOC_BRIDGE_EXPORTS = (
+    "bo_alloc_bridge_bind",
+    "bo_alloc_bridge_disable_tracking",
+    "bo_alloc_bridge_get_state",
+    "_Znwm",
+    "_Znam",
+    "_ZdlPv",
+    "_ZdaPv",
+)
+BO_ALLOC_BRIDGE_FORBIDDEN_EXPORTS = (
+    "malloc",
+    "free",
+)
+
+
+def has_defined_global_func(dynsyms: str, sym: str) -> bool:
+    pattern = re.compile(rf"\bFUNC\b.*\bGLOBAL\b.*\s{re.escape(sym)}(?:@.*)?$")
+    return any(
+        pattern.search(line.strip()) and " UND " not in line
+        for line in dynsyms.splitlines()
+    )
+
+
+def verify_16kb_alignment(readelf: str, fpath: str, fname: str) -> bool:
+    phdrs = subprocess.check_output([readelf, "-lW", fpath], text=True)
+    load_lines = [line for line in phdrs.splitlines() if re.match(r"^\s*LOAD\s", line)]
+    if not load_lines or any("0x4000" not in line for line in load_lines):
+        print(f"ERROR: {fname} PT_LOAD segments are not 16 KB aligned (0x4000)", file=sys.stderr)
+        return False
+    return True
 
 
 def main() -> int:
@@ -79,24 +117,37 @@ def main() -> int:
             if "libc++_shared.so" in needed:
                 print(f"ERROR: {fname} must not depend on libc++_shared.so (DT_NEEDED={needed})", file=sys.stderr)
                 return 1
-            phdrs = subprocess.check_output([readelf, "-lW", fpath], text=True)
-            load_lines = [line for line in phdrs.splitlines() if re.match(r"^\s*LOAD\s", line)]
-            if not load_lines or any("0x4000" not in line for line in load_lines):
-                print(f"ERROR: {fname} PT_LOAD segments are not 16 KB aligned (0x4000)", file=sys.stderr)
+            if not verify_16kb_alignment(readelf, fpath, fname):
                 return 1
             dynsyms = subprocess.check_output([readelf, "--dyn-syms", "-W", fpath], text=True)
-            has_export = any(
-                re.search(rf"\bFUNC\b.*\bGLOBAL\b.*\b{re.escape(BO_DLOPEN_EXPORT)}$", line.strip())
-                and " UND " not in line
-                for line in dynsyms.splitlines()
-            )
-            if not has_export:
-                print(f"ERROR: {fname} does not export {BO_DLOPEN_EXPORT}", file=sys.stderr)
+            for export in BO_DLOPEN_EXPORTS:
+                if not has_defined_global_func(dynsyms, export):
+                    print(f"ERROR: {fname} does not export {export}", file=sys.stderr)
+                    return 1
+
+        if fname == BO_ALLOC_BRIDGE_LIB:
+            if "libc++_shared.so" in needed:
+                print(f"ERROR: {fname} must not depend on libc++_shared.so (DT_NEEDED={needed})", file=sys.stderr)
                 return 1
+            if not verify_16kb_alignment(readelf, fpath, fname):
+                return 1
+            if not re.search(r"\(FLAGS_1\).*\bGLOBAL\b", dyn):
+                print(f"ERROR: {fname} is missing DF_1_GLOBAL (-Wl,-z,global)", file=sys.stderr)
+                return 1
+            dynsyms = subprocess.check_output([readelf, "--dyn-syms", "-W", fpath], text=True)
+            for export in BO_ALLOC_BRIDGE_EXPORTS:
+                if not has_defined_global_func(dynsyms, export):
+                    print(f"ERROR: {fname} does not export {export}", file=sys.stderr)
+                    return 1
+            for forbidden_export in BO_ALLOC_BRIDGE_FORBIDDEN_EXPORTS:
+                if has_defined_global_func(dynsyms, forbidden_export):
+                    print(f"ERROR: {fname} must not export {forbidden_export}", file=sys.stderr)
+                    return 1
 
     print(
         f"    Native closure OK: all {len(so_files)} .so files AArch64 + DT_NEEDED satisfied + "
-        f"libbo_dlopen.so 16 KB/pure-C11/JNI export verified + required clean-room libs intact + forbidden libs absent"
+        f"libbo_alloc_bridge.so/libbo_dlopen.so 16 KB/pure-C11/exports verified + "
+        f"required clean-room libs intact + forbidden libs absent"
     )
     return 0
 

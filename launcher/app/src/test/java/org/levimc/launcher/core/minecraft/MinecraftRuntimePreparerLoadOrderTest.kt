@@ -8,45 +8,51 @@ import org.junit.Test
 class MinecraftRuntimePreparerLoadOrderTest {
 
     @Test
-    fun mallocRedirectSequencePreloadsMaesdkAndPlayFabBeforeMallocRedirectAndMinecraftPe() {
+    fun mallocRedirectSequenceLoadsMallocRedirectFirstAndHttpClientBeforePlayFab() {
         val sequence = MinecraftRuntimePreparer.mallocRedirectLibrarySequence()
         val names = sequence.map { it.name }
 
         assertEquals(
             listOf(
+                "MallocRedirect",
+                "HttpClient.Android",
                 "maesdk",
                 "PlayFabMultiplayer",
-                "MallocRedirect",
                 "fmod",
                 "MediaDecoders_Android",
-                "HttpClient.Android",
                 "minecraftpe"
             ),
             names
         )
 
+        val mallocRedirectIndex = names.indexOf("MallocRedirect")
+        val httpClientIndex = names.indexOf("HttpClient.Android")
         val maesdkIndex = names.indexOf("maesdk")
         val playFabIndex = names.indexOf("PlayFabMultiplayer")
-        val mallocRedirectIndex = names.indexOf("MallocRedirect")
         val minecraftPeIndex = names.indexOf("minecraftpe")
 
-        assertTrue("maesdk must precede MallocRedirect", maesdkIndex < mallocRedirectIndex)
-        assertTrue("PlayFabMultiplayer must precede MallocRedirect", playFabIndex < mallocRedirectIndex)
-        assertTrue("maesdk must precede minecraftpe", maesdkIndex < minecraftPeIndex)
+        assertEquals("MallocRedirect must be first", 0, mallocRedirectIndex)
+        assertEquals("minecraftpe must be last", names.lastIndex, minecraftPeIndex)
+        assertTrue("HttpClient.Android must precede PlayFabMultiplayer", httpClientIndex < playFabIndex)
+        assertTrue("MallocRedirect must precede HttpClient.Android", mallocRedirectIndex < httpClientIndex)
+        assertTrue("MallocRedirect must precede maesdk", mallocRedirectIndex < maesdkIndex)
+        assertTrue("MallocRedirect must precede PlayFabMultiplayer", mallocRedirectIndex < playFabIndex)
         assertTrue("PlayFabMultiplayer must precede minecraftpe", playFabIndex < minecraftPeIndex)
-        assertTrue("MallocRedirect must precede minecraftpe", mallocRedirectIndex < minecraftPeIndex)
 
         val stepsByName = sequence.associateBy { it.name }
-        assertEquals(52, stepsByName.getValue("maesdk").progress)
-        assertTrue(stepsByName.getValue("maesdk").required)
-        assertEquals(54, stepsByName.getValue("PlayFabMultiplayer").progress)
-        assertTrue(stepsByName.getValue("PlayFabMultiplayer").required)
-        assertEquals(56, stepsByName.getValue("MallocRedirect").progress)
+        assertEquals(52, stepsByName.getValue("MallocRedirect").progress)
         assertFalse(stepsByName.getValue("MallocRedirect").required)
         assertTrue(stepsByName.getValue("MallocRedirect").optionalInCache)
-        assertEquals(60, stepsByName.getValue("fmod").progress)
-        assertEquals(64, stepsByName.getValue("MediaDecoders_Android").progress)
-        assertEquals(68, stepsByName.getValue("HttpClient.Android").progress)
+        assertEquals(56, stepsByName.getValue("HttpClient.Android").progress)
+        assertTrue(stepsByName.getValue("HttpClient.Android").required)
+        assertEquals(60, stepsByName.getValue("maesdk").progress)
+        assertTrue(stepsByName.getValue("maesdk").required)
+        assertEquals(64, stepsByName.getValue("PlayFabMultiplayer").progress)
+        assertTrue(stepsByName.getValue("PlayFabMultiplayer").required)
+        assertEquals(66, stepsByName.getValue("fmod").progress)
+        assertTrue(stepsByName.getValue("fmod").required)
+        assertEquals(69, stepsByName.getValue("MediaDecoders_Android").progress)
+        assertTrue(stepsByName.getValue("MediaDecoders_Android").required)
         assertEquals(72, stepsByName.getValue("minecraftpe").progress)
         assertTrue(stepsByName.getValue("minecraftpe").required)
 

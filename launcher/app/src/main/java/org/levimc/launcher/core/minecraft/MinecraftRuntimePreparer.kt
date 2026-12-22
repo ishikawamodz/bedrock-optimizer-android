@@ -35,16 +35,16 @@ object MinecraftRuntimePreparer {
     )
 
     internal fun mallocRedirectLibrarySequence(): List<NativeLibraryLoadStep> {
-        // Preload maesdk and PlayFabMultiplayer BEFORE MallocRedirect so libmaesdk.so's
-        // .init_array runs before libMallocRedirect.so enters libminecraftpe.so's dlopen
-        // group (prevents Scudo pointer-tag mismatch SIGABRT on 1.26.70+).
+        // Load MallocRedirect first so libbo_alloc_bridge.so binds immediately to
+        // libMallocRedirect.so before C++ libraries initialize, and load MC's
+        // HttpClient.Android before PlayFabMultiplayer so PlayFab binds to MC's copy.
         return listOf(
-            NativeLibraryLoadStep("maesdk", 52, required = true),
-            NativeLibraryLoadStep("PlayFabMultiplayer", 54, required = true),
-            NativeLibraryLoadStep("MallocRedirect", 56, required = false, optionalInCache = true),
-            NativeLibraryLoadStep("fmod", 60, required = true),
-            NativeLibraryLoadStep("MediaDecoders_Android", 64, required = true),
-            NativeLibraryLoadStep("HttpClient.Android", 68, required = true),
+            NativeLibraryLoadStep("MallocRedirect", 52, required = false, optionalInCache = true),
+            NativeLibraryLoadStep("HttpClient.Android", 56, required = true),
+            NativeLibraryLoadStep("maesdk", 60, required = true),
+            NativeLibraryLoadStep("PlayFabMultiplayer", 64, required = true),
+            NativeLibraryLoadStep("fmod", 66, required = true),
+            NativeLibraryLoadStep("MediaDecoders_Android", 69, required = true),
             NativeLibraryLoadStep("minecraftpe", 72, required = true)
         )
     }
@@ -137,7 +137,10 @@ object MinecraftRuntimePreparer {
         orderPackageMods(context, version, modManager, listener, trace)
         trace.mark("ModManager state prepared")
 
-        listener.onProgress(40, "Preparing game loader")
+        listener.onLog("Loading native libraries")
+        loadMinecraftLibraries(gameManager, version, listener, trace)
+
+        listener.onProgress(74, "Preparing game loader")
         listener.onLog("Loading game loader")
         trace.mark("Game loader load started")
         if (ModManager.ensurePreloaderLoaded()) {
@@ -149,8 +152,6 @@ object MinecraftRuntimePreparer {
         PreloaderInput.configureSignatureRules(signatureRulesFile, version.versionCode)
         trace.mark("Preloader signature rules configured", signatureRulesFile?.absolutePath ?: "<none>")
 
-        listener.onLog("Loading native libraries")
-        loadMinecraftLibraries(gameManager, version, listener, trace)
         PreloaderInput.prepareRuntime()
         trace.milestone("Native runtime ready")
 
@@ -317,6 +318,16 @@ object MinecraftRuntimePreparer {
         listener.onProgress(46, "Loading native libraries")
         trace.mark("Minecraft library loading started")
 
+        // Ensure libbo_alloc_bridge.so is loaded globally before MC's libc++_shared.so
+        // so libc++_shared binds _Zn*/_Zd* to the bridge instead of Scudo.
+        val bridgeLoadError = NativeBridgeHelper.ensureAllocBridgeLoaded()
+        if (bridgeLoadError != null) {
+            listener.onLog("Failed to load libbo_alloc_bridge.so: $bridgeLoadError")
+            trace.error("Alloc bridge load failed", bridgeLoadError)
+            throw UnsatisfiedLinkError("Failed to load libbo_alloc_bridge.so: $bridgeLoadError")
+        }
+        trace.mark("Alloc bridge ready", "libbo_alloc_bridge.so loaded globally")
+
         // Always load the game's extracted libc++_shared.so first so libminecraftpe.so
         // and its dependencies bind to the game's own libc++ runtime.
         loadLibrary(gameManager, "c++_shared", 48, true, listener, trace)
@@ -328,6 +339,27 @@ object MinecraftRuntimePreparer {
         if (gameManager.shouldLoadMallocRedirect()) {
             trace.mark("Minecraft native library sequence started", "1.26.70+ clean-room per-library loader")
             for (step in mallocRedirectLibrarySequence()) {
+                if (step.name == "MallocRedirect") {
+                    val mrPath = gameManager.resolveLibraryPath(step.name)
+                    if (mrPath == null) {
+                        val fileName = toLibraryFileName(step.name)
+                        listener.onLog("Skipped optional native library: $fileName (not present)")
+                        trace.mark("Native library load skipped", "$fileName not present in extracted cache")
+                        NativeBridgeHelper.disableAllocBridgeTracking()
+                        trace.mark("Alloc bridge tracking disabled", "$fileName not present")
+                        continue
+                    }
+                    loadLibrary(gameManager, step.name, step.progress, step.required, listener, trace)
+                    val bindError = NativeBridgeHelper.bindAllocBridge(mrPath)
+                    if (bindError != null) {
+                        listener.onLog("Failed to bind alloc bridge to $mrPath: $bindError")
+                        trace.error("Alloc bridge bind failed", "$mrPath error=$bindError")
+                        throw UnsatisfiedLinkError("Failed to bind alloc bridge to libMallocRedirect.so: $bindError")
+                    }
+                    listener.onLog("Bound alloc bridge to libMallocRedirect.so ($mrPath)")
+                    trace.mark("Alloc bridge bound", mrPath)
+                    continue
+                }
                 if (step.optionalInCache && gameManager.resolveLibraryPath(step.name) == null) {
                     val fileName = toLibraryFileName(step.name)
                     listener.onLog("Skipped optional native library: $fileName (not present)")
@@ -340,6 +372,9 @@ object MinecraftRuntimePreparer {
             trace.mark("Minecraft library loading finished")
             return
         }
+
+        NativeBridgeHelper.disableAllocBridgeTracking()
+        trace.mark("Alloc bridge tracking disabled", "MC < 1.26.70")
 
         if (shouldLoadHttpClient(version)) {
             loadLibrary(gameManager, "HttpClient.Android", 52, true, listener, trace)
