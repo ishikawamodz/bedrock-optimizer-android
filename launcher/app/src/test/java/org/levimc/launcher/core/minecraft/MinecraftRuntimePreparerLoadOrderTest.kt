@@ -61,4 +61,65 @@ class MinecraftRuntimePreparerLoadOrderTest {
         assertEquals(progresses.sorted(), progresses)
         assertEquals(progresses.size, progresses.distinct().size)
     }
+
+    @Test
+    fun pairipPreloadSequenceConfiguresVmRunnerThenDlopenGlobalThenSystemLoad() {
+        val callOrder = mutableListOf<String>()
+
+        val stages = MinecraftRuntimePreparer.executePairipPreloadSequence(
+            configureVmRunner = { callOrder.add("configure") },
+            dlopenGlobal = {
+                callOrder.add("dlopenGlobal")
+                null
+            },
+            systemLoad = { callOrder.add("systemLoad") }
+        )
+
+        assertEquals(listOf("configure", "dlopenGlobal", "systemLoad"), callOrder)
+        assertEquals(
+            listOf(
+                MinecraftRuntimePreparer.PairipPreloadStage.CONFIGURE_VM_RUNNER,
+                MinecraftRuntimePreparer.PairipPreloadStage.DLOPEN_GLOBAL,
+                MinecraftRuntimePreparer.PairipPreloadStage.SYSTEM_LOAD_JNI_ONLOAD
+            ),
+            stages
+        )
+    }
+
+    @Test
+    fun pairipPreloadSequenceAbortsBeforeSystemLoadWhenDlopenFails() {
+        val callOrder = mutableListOf<String>()
+
+        try {
+            MinecraftRuntimePreparer.executePairipPreloadSequence(
+                configureVmRunner = { callOrder.add("configure") },
+                dlopenGlobal = {
+                    callOrder.add("dlopenGlobal")
+                    "dlopen failed"
+                },
+                systemLoad = { callOrder.add("systemLoad") }
+            )
+            org.junit.Assert.fail("Expected UnsatisfiedLinkError when dlopenGlobal returns an error")
+        } catch (expected: UnsatisfiedLinkError) {
+            assertTrue(expected.message.orEmpty().contains("dlopen failed"))
+        }
+
+        assertEquals(listOf("configure", "dlopenGlobal"), callOrder)
+    }
+
+    @Test
+    fun pairipPreloadSequenceWrapsSystemLoadFailureAsUnsatisfiedLinkError() {
+        val cause = UnsatisfiedLinkError("JNI_OnLoad failed")
+        try {
+            MinecraftRuntimePreparer.executePairipPreloadSequence(
+                configureVmRunner = {},
+                dlopenGlobal = { null },
+                systemLoad = { throw cause }
+            )
+            org.junit.Assert.fail("Expected UnsatisfiedLinkError when systemLoad throws")
+        } catch (expected: UnsatisfiedLinkError) {
+            assertTrue(expected.message.orEmpty().contains("JNI_OnLoad failed"))
+            assertEquals(cause, expected.cause)
+        }
+    }
 }

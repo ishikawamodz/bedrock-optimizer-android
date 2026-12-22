@@ -562,6 +562,37 @@ class GamePackageManager private constructor(
         return gameVersionName
     }
 
+    fun getBaseApkPath(): String? {
+        val candidates = listOf(
+            applicationInfo.sourceDir,
+            packageContext.applicationInfo.sourceDir,
+            packageContext.packageResourcePath
+        )
+        return candidates.firstOrNull { !it.isNullOrBlank() && File(it).isFile }
+    }
+
+    @Suppress("DEPRECATION")
+    fun getVersionCode(): Int {
+        if (version != null && !version.isInstalled) {
+            val apkPath = getBaseApkPath()
+            if (apkPath != null) {
+                try {
+                    val archiveInfo = context.packageManager.getPackageArchiveInfo(apkPath, 0)
+                    if (archiveInfo != null) {
+                        return archiveInfo.longVersionCode.toInt()
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        return try {
+            val pkgName = applicationInfo.packageName ?: MinecraftLauncher.MC_PACKAGE_NAME
+            context.packageManager.getPackageInfo(pkgName, 0).longVersionCode.toInt()
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
     companion object {
         private const val TAG = "GamePackageManager"
         private const val EXTRACTOR_VERSION = 4
