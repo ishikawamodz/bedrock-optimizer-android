@@ -10,6 +10,7 @@
 
 -keep,includedescriptorclasses class org.levimc.launcher.core.minecraft.MinecraftActivity { *; }
 -keep,includedescriptorclasses class org.levimc.launcher.util.NativeBridgeHelper { *; }
+-keep class com.pairip.VMRunner { *; }
 -keep,includedescriptorclasses class org.levimc.launcher.preloader.** { *; }
 -keep,includedescriptorclasses class org.levimc.launcher.core.mods.Mod { *; }
 -keep,includedescriptorclasses class org.levimc.launcher.core.mods.ModManager { *; }

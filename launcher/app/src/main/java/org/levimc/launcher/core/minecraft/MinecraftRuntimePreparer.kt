@@ -1,9 +1,11 @@
 package org.levimc.launcher.core.minecraft
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import com.pairip.VMRunner
 import org.levimc.launcher.R
 import org.levimc.launcher.core.auth.MsftAuthManager
 import org.levimc.launcher.core.packages.InstalledPackages
@@ -47,6 +49,39 @@ object MinecraftRuntimePreparer {
             NativeLibraryLoadStep("MediaDecoders_Android", 69, required = true),
             NativeLibraryLoadStep("minecraftpe", 72, required = true)
         )
+    }
+
+    internal enum class PairipPreloadStage {
+        CONFIGURE_VM_RUNNER,
+        DLOPEN_GLOBAL,
+        SYSTEM_LOAD_JNI_ONLOAD
+    }
+
+    internal fun executePairipPreloadSequence(
+        configureVmRunner: () -> Unit,
+        dlopenGlobal: () -> String?,
+        systemLoad: () -> Unit
+    ): List<PairipPreloadStage> {
+        val executed = mutableListOf<PairipPreloadStage>()
+        configureVmRunner()
+        executed.add(PairipPreloadStage.CONFIGURE_VM_RUNNER)
+
+        val dlopenErr = dlopenGlobal()
+        if (dlopenErr != null) {
+            throw UnsatisfiedLinkError("Failed to dlopen libpairipcore.so: $dlopenErr")
+        }
+        executed.add(PairipPreloadStage.DLOPEN_GLOBAL)
+
+        try {
+            systemLoad()
+        } catch (error: Throwable) {
+            val detail = error.message ?: error.javaClass.simpleName
+            throw UnsatisfiedLinkError("Failed System.load JNI_OnLoad for libpairipcore.so: $detail").apply {
+                initCause(error)
+            }
+        }
+        executed.add(PairipPreloadStage.SYSTEM_LOAD_JNI_ONLOAD)
+        return executed
     }
 
     private data class NativeModLoadResult(
@@ -138,7 +173,7 @@ object MinecraftRuntimePreparer {
         trace.mark("ModManager state prepared")
 
         listener.onLog("Loading native libraries")
-        loadMinecraftLibraries(gameManager, version, listener, trace)
+        loadMinecraftLibraries(context.applicationContext, gameManager, version, listener, trace)
 
         listener.onProgress(74, "Preparing game loader")
         listener.onLog("Loading game loader")
@@ -310,6 +345,7 @@ object MinecraftRuntimePreparer {
     }
 
     private fun loadMinecraftLibraries(
+        appContext: Context,
         gameManager: GamePackageManager,
         version: GameVersion,
         listener: ProgressListener,
@@ -334,7 +370,7 @@ object MinecraftRuntimePreparer {
 
         // Preload libpairipcore.so before libminecraftpe.so whenever present in the APK/cache
         // (required by Play Store builds where libminecraftpe.so has DT_NEEDED libpairipcore.so).
-        preloadPairipCoreIfPresent(gameManager, listener, trace)
+        preloadPairipCoreIfPresent(appContext, gameManager, listener, trace)
 
         if (gameManager.shouldLoadMallocRedirect()) {
             trace.mark("Minecraft native library sequence started", "1.26.70+ clean-room per-library loader")
@@ -386,7 +422,7 @@ object MinecraftRuntimePreparer {
             excludeLibs.add("c++_shared")
             excludeReasons["c++_shared"] = "already loaded before the bundle"
             excludeLibs.add("pairipcore")
-            excludeReasons["pairipcore"] = "already preloaded via dlopen before the bundle"
+            excludeReasons["pairipcore"] = "already preloaded via dlopen + System.load before the bundle"
             if (shouldLoadHttpClient(version)) {
                 excludeLibs.add("HttpClient.Android")
                 excludeReasons["HttpClient.Android"] = "already loaded before the bundle"
@@ -416,7 +452,9 @@ object MinecraftRuntimePreparer {
         trace.mark("Minecraft library loading finished")
     }
 
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
     private fun preloadPairipCoreIfPresent(
+        appContext: Context,
         gameManager: GamePackageManager,
         listener: ProgressListener,
         trace: LaunchTrace
@@ -433,16 +471,49 @@ object MinecraftRuntimePreparer {
 
         val pairipFile = File(pairipPath)
         listener.onProgress(50, "Loading native libraries", pairipFile.name)
-        listener.onLog("Preloading native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath})")
-        trace.mark("Native library dlopen started", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL")
-        val err = NativeBridgeHelper.dlopenGlobal(pairipFile.absolutePath)
-        if (err != null) {
-            listener.onLog("Failed to dlopen ${pairipFile.name} (${pairipFile.absolutePath}): $err")
-            trace.error("Native library dlopen failed", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL error=$err")
-            throw UnsatisfiedLinkError("Failed to dlopen libpairipcore.so: $err")
-        }
-        listener.onLog("Preloaded native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath}) -> OK")
-        trace.mark("Native library dlopen finished", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL result=OK")
+
+        executePairipPreloadSequence(
+            configureVmRunner = {
+                val vmContext = try {
+                    gameManager.getPackageContext()
+                } catch (_: Throwable) {
+                    appContext.applicationContext ?: appContext
+                }
+                val baseApkPath = gameManager.getBaseApkPath()
+                val versionCode = gameManager.getVersionCode()
+                VMRunner.configure(vmContext, baseApkPath, versionCode)
+                val summary = "pkg=${vmContext.packageName} apk=${baseApkPath ?: "<none>"} versionCode=$versionCode"
+                listener.onLog("Configured com.pairip.VMRunner ($summary)")
+                trace.mark("VMRunner configured", summary)
+            },
+            dlopenGlobal = {
+                listener.onLog("Preloading native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath})")
+                trace.mark("Native library dlopen started", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL")
+                val err = NativeBridgeHelper.dlopenGlobal(pairipFile.absolutePath)
+                if (err != null) {
+                    listener.onLog("Failed to dlopen ${pairipFile.name} (${pairipFile.absolutePath}): $err")
+                    trace.error("Native library dlopen failed", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL error=$err")
+                } else {
+                    listener.onLog("Preloaded native library via dlopen(RTLD_NOW|RTLD_GLOBAL): ${pairipFile.name} (${pairipFile.absolutePath}) -> OK")
+                    trace.mark("Native library dlopen finished", "${pairipFile.name} (${pairipFile.absolutePath}) mode=RTLD_NOW|RTLD_GLOBAL result=OK")
+                }
+                err
+            },
+            systemLoad = {
+                listener.onLog("Initializing JNI_OnLoad via System.load (same namespace): ${pairipFile.name} (${pairipFile.absolutePath})")
+                trace.mark("Native library JNI_OnLoad started", "${pairipFile.name} (${pairipFile.absolutePath}) via System.load")
+                try {
+                    System.load(pairipFile.absolutePath)
+                } catch (error: Throwable) {
+                    val detail = error.message ?: error.javaClass.simpleName
+                    listener.onLog("Failed System.load JNI_OnLoad for ${pairipFile.name} (${pairipFile.absolutePath}): $detail")
+                    trace.error("Native library JNI_OnLoad failed", "${pairipFile.name} (${pairipFile.absolutePath}) error=$detail")
+                    throw error
+                }
+                listener.onLog("Initialized JNI_OnLoad via System.load (same namespace): ${pairipFile.name} (${pairipFile.absolutePath}) -> OK")
+                trace.mark("Native library JNI_OnLoad finished", "${pairipFile.name} (${pairipFile.absolutePath}) result=OK")
+            }
+        )
     }
 
     private fun loadLibrary(
